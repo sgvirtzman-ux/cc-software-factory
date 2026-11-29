@@ -56,6 +56,8 @@ approver (opus) ── APPROVE  → sync with main, gate again, then
                 │              git:    push, hand the branch to your team for a PR;
                 │                      the factory sees the merge in git history
                 │              (Jira: the issue moves to QA Ready, or your status)
+                │              Files (SQL, CSV): on the ticket for your team to run by hand;
+                │                      the factory never runs or merges them
                 └─ ESCALATE → issue labeled factory:needs-human, with the question
 ```
 
@@ -100,6 +102,7 @@ factory/
   lib/codehost.py             GitHub PRs or plain git: how a job's change reaches main
   lib/workspace.py            one repo, or a workspace of several: where each job builds
   lib/shell.py                which bash runs the checks (Git Bash on Windows, never WSL)
+  lib/deliverables.py         files a job hands over instead of code: SQL scripts, data
   dashboard.html              the board
 examples/jobs/                finished jobs from a real run
 tests/                        end-to-end suites against fake Jira, gh and git hosts (python3 tests/run_all.py)
@@ -130,6 +133,20 @@ repos into, and it builds in all of them from one session:
 - Worktrees live in the workspace's `.worktrees/<repo>/<job-number>`, so nothing is
   installed into, committed to or changed in any repo. Jobs in different repos
   run side by side up to `concurrency`.
+
+## When the deliverable isn't code
+
+Some tickets need a change no agent may make: a schema change or a data fix in
+a live database. Intake marks those `DELIVERABLE: files` (or `both`, when code
+changes too). The builder writes SQL scripts or data files, in run order with
+rollbacks, to the job's `deliverables/` folder; they're never committed. The
+gate checks them, the reviewers read them, and on approval the factory
+attaches them to the Jira ticket (or posts them in a comment on a GitHub
+issue) for your team to review and run by hand. To change them, comment on the
+ticket and tell the factory with `/factory` to pick up the comments
+(`job feedback <n> --from-issue`). Close the ticket once they've run, and the
+factory finishes the job. A `both` job's PR waits for your team too: the
+factory never merges a change that needs a script run first.
 
 ## Where code lives: GitHub or plain git
 

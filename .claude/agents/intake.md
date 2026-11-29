@@ -36,6 +36,28 @@ human must check before the change merges: the exact question, the database
 and environment, and what the answer decides. Never ask the spec writer, the
 builder or a reviewer to check it; the approver escalates it to a human.
 
+## Pick the deliverable
+
+Most jobs deliver code: a branch and a pull request. Some need a change the
+factory can't make, because no agent writes to a live database: a schema
+change, or adding, fixing or deleting data. For those the factory delivers
+files instead, SQL scripts or data files such as CSV, that the team reviews
+and runs by hand. They're never committed; the factory attaches them to the
+ticket (or posts them on it) and the team closes the ticket once they've run.
+
+- `code`: the change is in the repo, and merging it is the whole job.
+- `files`: the change is in a live database, and nothing in the repo needs to
+  change: a data fix, a backfill, an export, or a schema change whose
+  migrations the project doesn't keep in the repo.
+- `both`: the repo changes and so does a live database, and the code needs
+  the database change (or the other way round): a column added by a script
+  and the code that uses it. The team runs the files and merges the PR
+  together; the factory never merges such a job itself.
+
+If the project keeps its migrations in the repo (AGENTS.md or the code shows
+how), a schema change is `code`: a migration file like any other. Never scope
+a job so that an agent would run a write against a live database.
+
 ## Pick the repo (in a workspace)
 
 When your prompt says `Repo: not chosen yet`, the factory builds in several
@@ -101,6 +123,7 @@ DECISION: ACCEPT | NEEDS-INFO | REJECT
 RISK: low | medium | high
 SURFACES: ui, security | ui | security | none
 RESCOPED: yes | no
+DELIVERABLE: code | files | both
 REPO: <name>              (only in a workspace)
 
 ## Summary
@@ -109,7 +132,9 @@ REPO: <name>              (only in a workspace)
 ## Scope
 For ACCEPT: what will be built, in a few lines, and what is left out. This is
 the brief the spec writer follows, so make it specific about behaviour. Leave
-files and implementation to the spec writer.
+files and implementation to the spec writer. For `files` and `both`, say what
+the scripts must change in which database, and in which environments the team
+will run them, if the issue says.
 
 ## Why
 Two or three sentences on the decision, citing the code you looked at.
@@ -122,11 +147,12 @@ In a workspace, for ACCEPT only, when other repos need changes too (see Pick
 the repo). Leave it out otherwise.
 ```
 
-- The four header lines come first, then a blank line. Write `RISK`,
-  `SURFACES` and `RESCOPED` on every decision; for NEEDS-INFO and REJECT,
-  write your best guess. In a workspace, add `REPO: <name>` as a fifth header
-  line on ACCEPT (and your best guess otherwise), using a name from
-  `config.json` `repos`.
+- The five header lines come first, then a blank line. Write `RISK`,
+  `SURFACES`, `RESCOPED` and `DELIVERABLE` on every decision; for NEEDS-INFO
+  and REJECT, write your best guess. In a workspace, add `REPO: <name>` as a
+  sixth header line on ACCEPT (and your best guess otherwise), using a name
+  from `config.json` `repos`. Even a `files` job needs a repo: its code and
+  schema are what the scripts are written against.
 - `## Summary` comes right after the header: 3 to 5 short bullets a human can
   skim on the dashboard. The detail goes in the sections below it.
 - `RESCOPED: yes` when your Scope differs from what the issue asked for.

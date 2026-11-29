@@ -1,8 +1,8 @@
 # Design
 
 How the factory works, and why it's built this way. The source is small
-enough to read in one sitting: one skill, eight agents, three scripts, three
-small modules (tracker, code host, workspace) and a config file.
+enough to read in one sitting: one skill, eight agents, three scripts, four
+small modules (tracker, code host, workspace, deliverables) and a config file.
 
 ## The idea
 
@@ -22,12 +22,13 @@ skim a job on the dashboard and read the detail only where it matters.
 | Tracker | `factory/lib/tracker.py` | The only code that talks to the issue tracker: the queue, issue text, comments, labels, and the hand-off after a merge. |
 | Code host | `factory/lib/codehost.py` | The only code that knows where the repo is hosted: GitHub PRs, or plain git with a hand-off to the team. |
 | Workspace | `factory/lib/workspace.py` | Which repos the factory builds: the one it lives in, or several clones in the folder it lives in. |
+| Deliverables | `factory/lib/deliverables.py` | Files a job hands over instead of, or as well as, code: SQL scripts and data the team runs by hand. |
 | Orchestrator | `.claude/skills/factory/SKILL.md` | The session that runs `/factory`. Starts jobs, spawns agents, calls the scripts. Writes nothing itself. |
 | Agents | `.claude/agents/*.md` | One file per role. Each reads files, writes exactly one file, and replies with one line. |
 | State | `factory/jobs/<job-id>/` | `job.json` plus every agent's file. Gitignored, local to the machine running the factory. |
 | Spine | `factory/bin/job`, `gate`, `route` | Deterministic. `job` is the only writer of `job.json` and refuses illegal moves. |
 | Checks | `factory/checks.sh` | The repo's test, lint, typecheck and build commands. The only repo-specific script. |
-| Exit | the PR | Every job ends as a PR that closes its issue. Merging it is the approval. |
+| Exit | the PR, or files on the ticket | A code job ends as a PR that closes its issue; merging it is the approval. A files job ends as files on the ticket; the team runs them and closes it. |
 
 ## Pipeline
 
@@ -45,7 +46,8 @@ approver (opus)    → APPROVE: sync origin/main, gate, then gh pr merge (github
 ```
 
 `stage` in `job.json` is one of `intake`, `needs-info`, `spec`, `build`,
-`gate`, `review`, `approve`, `merging`, `needs-human`, `merged`, `rejected`.
+`gate`, `review`, `approve`, `merging`, `needs-human`, `handoff`, `merged`,
+`delivered`, `rejected`.
 The legal moves are in `TRANSITIONS` at the top of `factory/bin/job`.
 
 ## Decisions
@@ -132,6 +134,32 @@ the merge, such as a package that's only published then. A split ticket's job ne
 again, so two repos can't keep handing work back and forth. Filing is best effort:
 a ticket that can't be filed is a warning and a line on the issue, never a
 reason to stop the job that's already accepted.
+
+**Some deliverables aren't code.** A ticket that needs a schema change or a
+data fix in a live database can't end as a merge: no agent writes to a live
+database, so the change has to be a script a person reviews and runs. intake
+marks such a job `DELIVERABLE: files`, or `both` when code changes with it,
+and the builder writes the scripts and data to the job folder's
+`deliverables/`, never to the repo. They're files rather than commits because
+they don't belong in the repo's history (a one-off backfill, an export) and
+because git isn't how they reach the database: a person is. Everything else
+stays the same pipeline, so a script gets a spec, a gate and reviewers like
+code does. The gate checks names, types and sizes, and for a `files` job that
+the branch is untouched; it records a digest of the files and snapshots them
+into the round's folder. `job merge` refuses to hand over files whose digest
+isn't the one the last round reviewed, so what reaches the team is exactly
+what was approved. The hand-off goes where the team already looks: Jira gets
+the files as attachments (`-v2` and so on after a round of feedback), and
+GitHub Issues, which has no attachment API, gets them as code blocks in the
+comment. The factory never merges a job with files, `both` included, because
+the code may need the script run first; a person runs one and merges the
+other. A `files` job is done when the ticket closes (`delivered`), which
+`job queue` notices; `job delivered` marks it by hand. Feedback can come as
+comments on the ticket: `job feedback --from-issue` quotes the ones since the
+factory's last comment, from the author, the operator and
+`tracker.trusted_commenters`, so the trust boundary on issue text stays where
+it was. Those quotes approve no live data query; only the operator's own
+feedback can.
 
 **One orchestrator for every job.** The session running `/factory run` starts up
 to `concurrency` jobs and spawns every agent as a background subagent. There
@@ -230,6 +258,8 @@ break this.
   the approval comes back as `/factory` feedback, saved in the job folder.
   The prompts say so, and INSTALL adds a Claude Code `ask` permission rule
   for each tool that queries a live database, so a slip still stops at a prompt.
+- A change to a live database is delivered as files a person reviews and
+  runs; the factory never runs them, and never merges a job that has them.
 - One PR per issue; at most `max_rounds` build rounds per job before a human
   is asked.
 

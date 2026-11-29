@@ -38,8 +38,16 @@ gate (script)      → checks.sh; FAIL → builder gets the log, no reviewers sp
 reviewers (routed) → parallel, WAIT FOR ALL; CHANGES → builder → gate → reviewers
 approver (opus)    → APPROVE: sync origin/<base>, gate, then merge the PR (github)
                               or push the branch and hand it off (git)
+                              or, with deliverable files, put them on the ticket and hand off
                      ESCALATE: decision on the PR (github) or the issue, label factory:needs-human
 ```
+
+A job delivers `code` (a branch and a PR), `files` (SQL scripts or data the
+team reviews and runs by hand, never committed) or `both`: intake.md's
+`DELIVERABLE:` line, recorded in `job.json` `deliverable`. Files live in the
+job folder's `deliverables/`. A `files` job goes through the same steps with
+no commits, no push and no PR. The factory never merges a job that has
+files: a person has to run them.
 
 A job has at most `max_rounds` build rounds (`config.json`); a round is one
 build → gate → review pass. `factory/bin/job advance` sends the job to
@@ -72,8 +80,10 @@ through the scripts. `factory/jobs/` is runtime state.
 <root>/factory/jobs/<job-id>/intake.md         intake's decision, scope, risk, surfaces
 <root>/factory/jobs/<job-id>/spec.md
 <root>/factory/jobs/<job-id>/build.md
+<root>/factory/jobs/<job-id>/deliverables/              files for the team to run (files and both jobs)
 <root>/factory/jobs/<job-id>/round-<N>/checks.md        the gate's verdict for round N
 <root>/factory/jobs/<job-id>/round-<N>/review-<r>.md    one per routed reviewer
+<root>/factory/jobs/<job-id>/round-<N>/deliverables/    the files as round N's gate passed them
 <root>/factory/jobs/<job-id>/decision.md                APPROVE or ESCALATE
 <root>/factory/jobs/<job-id>/feedback-<k>.md            the user's feedback on an escalated job
 <root>/.worktrees/<job-id>/                    the job's worktree, on the job's branch
@@ -139,8 +149,9 @@ gate's `round-<N-1>/checks.md`, the reviews in `round-<N-1>/`, or
 `feedback-<k>.md`. When it returns, read `build.md`'s first line:
 
 - `STATUS: READY`: `factory/bin/job advance <id> gate`, then go to **gate**. If
-  `advance` refuses (nothing pushed, a dirty tree, or the PR couldn't be
-  opened), resume the builder once with the refusal. If it refuses again, stop
+  `advance` refuses (nothing pushed, a dirty tree, the PR couldn't be
+  opened, deliverables missing or not allowed, or commits in a `files` job),
+  resume the builder once with the refusal. If it refuses again, stop
   this job and tell the user.
 - `STATUS: BLOCKED`: `factory/bin/job advance <id> needs-human`.
 
@@ -161,7 +172,7 @@ the same map, prompt `<header> Review round <N>.` plus the port for `ux` and
 finished:
 
 - all PASS: `factory/bin/job advance <id> approve`, then spawn `approver` with
-  `<header> PR: #<pr>. Final round: <N>.`
+  `<header> PR: #<pr>. Final round: <N>.` (`PR: none.` when the job has no PR)
 - any CHANGES: `factory/bin/job advance <id> build` (or `needs-human` when it
   refuses because this was the last round), then resume the builder:
   `Round <N-1> reviews are in round-<N-1>/. Address every VERDICT: CHANGES, push, and update build.md for round <N>.`
@@ -177,18 +188,27 @@ finished:
   again. If any of that fails it moves the job to `needs-human` and says why. On Jira it
   also comments with the PR and moves the issue to the configured
   `merged_status`; if Jira refuses that move it prints a warning but the job
-  is still `merged`. Pass the warning on to the user.
+  is still `merged`. Pass the warning on to the user. A job with deliverable
+  files never merges here: `merge` checks the files are the ones the last
+  round reviewed, attaches them to the ticket (Jira) or posts them in a
+  comment (GitHub Issues), and ends in `handoff`. For `both` it first syncs,
+  gates and pushes the branch, and on GitHub marks the PR ready. It prints a
+  warning for any file too big to post; pass it on.
 - `ESCALATE`: `factory/bin/job advance <id> needs-human`. It marks the PR ready,
   posts the decision on it and labels the issue `factory:needs-human`.
 
-A job is finished for this run when it reaches `merged`, `rejected`,
-`needs-info`, `needs-human` or `handoff`.
+A job is finished for this run when it reaches `merged`, `delivered`,
+`rejected`, `needs-info`, `needs-human` or `handoff`.
 
 A person can merge a job's work by hand at any stage. `factory/bin/job queue`
 notices (the PR merged on GitHub; the branch on the base in git mode) and
 moves the job to `merged`; stop any agents still running for it. A squash
 merge rewrites the commits so git can't see it: when the user says a handed-off
-job is merged, run `factory/bin/job merged <id>`.
+job is merged, run `factory/bin/job merged <id>`. A `files` job is done when
+the team has run its files and closed the ticket: `factory/bin/job queue`
+moves it to `delivered`. When the user says its files have run, run
+`factory/bin/job delivered <id>`. A `both` job finishes like a code job, when
+its PR or branch merges.
 
 ## /factory run
 
@@ -244,7 +264,8 @@ new feature, ask.
 - **What needs them**: run `factory/bin/job queue`. For each `wait` line, say
   what the job is waiting for: the question in `decision.md` for `needs-human`,
   the question in `intake.md` for `needs-info`, a PR to open and merge from
-  the job's branch for `handoff`.
+  the job's branch for `handoff`, or files on the ticket to review and run
+  (and close the ticket, or merge the PR for `both`).
 - **Feedback on a `needs-human` or `handoff` job** (including review comments
   from the team's PR): pass their words verbatim on stdin:
 
@@ -254,8 +275,18 @@ new feature, ask.
   EOF
   ```
 
-  It saves `feedback-<k>.md` and starts the next round with a fresh round
-  budget. If the job split off tickets that were queued at handoff, it warns
+  When the team left their feedback as comments on the ticket instead ("see
+  the comments on PROJ-12"), pull them in rather than retyping them:
+
+  ```bash
+  factory/bin/job feedback <n> --from-issue
+  ```
+
+  It takes the comments since the factory's last one from the issue's author,
+  the operator and `tracker.trusted_commenters`, and warns about any it left
+  out; pass that warning on, since adding someone to that list is the user's
+  call. Either way it saves `feedback-<k>.md` and starts the next round with a
+  fresh round budget. If the job split off tickets that were queued at handoff, it warns
   that they build on a change that's moving again: pass that on, since
   whether to pause their jobs is the user's call. Go to **build** with
   `The user gave feedback: read feedback-<k>.md and address it, push, and update build.md for round <N>.`
@@ -314,6 +345,10 @@ new feature, ask.
   staging and unlisted environments always need it, and the same holds for
   you. Agents ask by escalating with a live data request; the user approves with `/factory` feedback, which
   `job feedback` saves as `feedback-<k>.md`, the record of what was approved.
+  Feedback pulled from the ticket (`--from-issue`) approves nothing.
   Never approve on the user's behalf, and never run a live query yourself to
   answer a question about a job.
+- A change to a live database is a job that delivers files: scripts the team
+  reviews and runs. The factory never runs them and never merges a job that
+  has them.
 - One PR per issue, at most `max_rounds` rounds per job.

@@ -291,7 +291,7 @@ const COLUMNS = [
   { label: 'Review', who: 'routed reviewers', stages: ['review'] },
   { label: 'Approve', who: 'approver · merge', stages: ['approve', 'merging'] },
   { label: 'Needs human', who: 'you', stages: ['needs-human', 'handoff'], cls: 'human' },
-  { label: 'Done', who: 'merged · rejected', stages: ['merged', 'rejected'], cls: 'merged-col' },
+  { label: 'Done', who: 'merged · delivered · rejected', stages: ['merged', 'delivered', 'rejected'], cls: 'merged-col' },
 ]
 const STAGES = new Set(COLUMNS.flatMap((c) => c.stages))
 const LIVE = new Set(['intake', 'spec', 'build', 'gate', 'review', 'approve', 'merging'])
@@ -377,9 +377,11 @@ function links(job) {
 function card(job, rounds) {
   const live = LIVE.has(job.stage)
   const human = job.stage === 'needs-human' || job.stage === 'handoff'
-  const done = job.stage === 'merged' || job.stage === 'rejected'
+  const done = job.stage === 'merged' || job.stage === 'delivered' || job.stage === 'rejected'
+  const kind = job.deliverable || 'code'
   const [num, ...slug] = job.id.split('-')
-  const flag = job.stage === 'handoff' ? '<span class="flag">ready for PR</span>'
+  const flag = job.stage === 'handoff'
+      ? `<span class="flag">${kind === 'files' ? 'files ready' : kind === 'both' ? 'files + PR' : 'ready for PR'}</span>`
     : human ? '<span class="flag">your call</span>'
     : job.stage === 'needs-info' ? '<span class="flag wait">asked author</span>'
     : job.stage === 'rejected' ? '<span class="flag wait">rejected</span>' : ''
@@ -402,7 +404,9 @@ function card(job, rounds) {
       <div class="links">${links(job)}</div>
       ${rounds.length ? `<div class="rounds">${rounds.join('')}</div>` : ''}
       <div class="meta">${meta}</div>
-      ${human ? `<div class="hint">${job.stage === 'handoff' ? `open a PR from ${esc(job.branch)} and merge it<br>`
+      ${human ? `<div class="hint">${job.stage === 'handoff' && kind === 'files' ? 'run the files on the ticket, then close it<br>'
+        : job.stage === 'handoff' && kind === 'both' ? `run the files, then merge ${job.pr ? `PR #${job.pr}` : esc(job.branch)}<br>`
+        : job.stage === 'handoff' ? `open a PR from ${esc(job.branch)} and merge it<br>`
         : job.pr ? `merge PR #${job.pr} to approve<br>` : ''}or give feedback: /factory &lt;anything&gt;</div>` : ''}
     </article>`
 }
@@ -485,10 +489,14 @@ async function listFiles(dir) {
   const out = []
   for (const h of hrefs) {
     if (h.endsWith('/')) out.push(...(await listFiles(dir + h)).map((f) => h + f))
-    else if (h.endsWith('.md')) out.push(h)
+    else if (h.endsWith('.md') || DATA.test(h)) out.push(h)
   }
   return out
 }
+
+// Deliverable files (SQL, data) a job hands over; shown as plain text.
+const DATA = /\.(sql|csv|tsv|json|txt)$/i
+const isDeliverable = (path) => /^deliverables\/[^/]+$/.test(path) && DATA.test(path)
 
 const ORDER = ['issue.md', 'intake.md', 'spec.md', 'build.md', 'decision.md', 'rejection.md']
 const ROUND_ORDER = ['checks', 'review-code', 'review-security', 'review-ux', 'review-ui', 'merge-checks']
@@ -497,6 +505,7 @@ function fileRank(path) {
   if (ORDER.includes(path)) return [0, ORDER.indexOf(path), path]
   const round = path.match(/^round-(\d+)\/(.+)\.md$/)
   if (round) return [2, Number(round[1]) * 10 + ROUND_ORDER.indexOf(round[2]), path]
+  if (isDeliverable(path)) return [1, 1, path]
   return [1, 0, path] // intake-<k>.md, feedback-<k>.md
 }
 
@@ -524,7 +533,7 @@ async function refreshDrawer() {
   $('d-links').innerHTML = links(job)
 
   const base = `jobs/${job.id}/`
-  const files = sortFiles(await listFiles(base))
+  const files = sortFiles((await listFiles(base)).filter((f) => f.endsWith('.md') || isDeliverable(f)))
   if (!openPath || !files.includes(openPath)) openPath = files[0] || null
 
   let text = null
@@ -538,13 +547,13 @@ async function refreshDrawer() {
 
   let group = null
   $('d-files').innerHTML = files.map((f) => {
-    const g = f.includes('/') ? f.split('/')[0].replace('round-', 'Round ') : 'Job'
+    const g = isDeliverable(f) ? 'Deliverables' : f.includes('/') ? f.split('/')[0].replace('round-', 'Round ') : 'Job'
     const head = g !== group ? `<div class="group">${esc(g)}</div>` : ''
     group = g
     const round = f.match(/^round-(\d+)\//)
     const name = round
       ? `<span class="rn">R${round[1]} </span>${esc(f.split('/')[1].replace(/^review-|\.md$/g, ''))}`
-      : esc(f)
+      : esc(f.replace(/^deliverables\//, ''))
     const t = tone(firstLines.get(base + f) || '')
     return `${head}<button class="file ${f === openPath ? 'on' : ''}" data-file="${esc(f)}">
       <span class="v ${t || ''}"></span>${name}</button>`
@@ -552,7 +561,8 @@ async function refreshDrawer() {
 
   if (text !== openText) {
     openText = text
-    $('d-doc').innerHTML = text === null ? '<p class="note">Intake hasn’t written anything yet.</p>' : markdown(text)
+    $('d-doc').innerHTML = text === null ? '<p class="note">Intake hasn’t written anything yet.</p>'
+      : isDeliverable(openPath) ? `<pre><code>${esc(text)}</code></pre>` : markdown(text)
   }
 }
 

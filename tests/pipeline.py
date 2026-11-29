@@ -67,6 +67,39 @@ class Factory:
         (d / "decision.md").write_text("APPROVE\n\n## Summary\n- meets the spec\n\n## Why\nGood.\n")
         return jid
 
+    def write_files(self, jid, files):
+        """Replace the job's deliverables/ with {name: text}."""
+        out = self.dir(jid) / "deliverables"
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir()
+        for name, text in files.items():
+            (out / name).write_text(text)
+
+    def to_files_approved(self, issue, title, files, deliverable="files", code_file=None):
+        """Like to_handoff_ready, for a job that delivers files (and code too, for `both`)."""
+        jid = self.job("create", issue).stdout.strip()
+        d = self.dir(jid)
+        (d / "intake.md").write_text(f"DECISION: ACCEPT\nRISK: high\nSURFACES: none\nRESCOPED: no\n"
+                                     f"DELIVERABLE: {deliverable}\n\n## Summary\n- ok\n\n## Scope\nA data fix.\n")
+        self.bin("route", jid)
+        self.job("advance", jid, "spec")
+        (d / "spec.md").write_text(f"# {title}\n\n> Issue: x\n")
+        self.job("advance", jid, "build")
+        self.write_files(jid, files)
+        if code_file:
+            self.commit_and_push(jid, code_file, "code\n")
+        (d / "build.md").write_text(f"STATUS: READY\n\n# Build: {title}\n\n## Summary\n- writes the scripts\n\n"
+                                    "## Deliverables\nRun 01 then 02. To undo, run 03.\n\n## Log\n")
+        self.job("advance", jid, "gate")
+        g = self.bin("gate", jid, ok=False)
+        assert "GATE: PASS" in g.stdout, g.stdout + g.stderr
+        self.job("advance", jid, "review")
+        (d / f"round-{self.state(jid)['round']}" / "review-code.md").write_text("VERDICT: PASS\n\n## Summary\n- fine\n")
+        self.job("sync", jid)
+        self.job("advance", jid, "approve")
+        (d / "decision.md").write_text("APPROVE\n\n## Summary\n- the scripts do what the spec asks\n\n## Why\nGood.\n")
+        return jid
+
     def commit_and_push(self, jid, filename, content):
         wt = Path(self.state(jid)["worktree"])
         (wt / filename).write_text(content)

@@ -102,4 +102,25 @@ The approver escalates to a human when one of these is a product decision.
 - Never require a change to a file matching `protected_paths` in
   `factory/config.json`: the gate fails any branch that modifies one.
 
+## Deliverable files
+
+When the job's header says `Deliverable: files` or `both` (intake.md's
+`DELIVERABLE:` line), part or all of what the builder makes is files for the
+team to review and run by hand: SQL scripts or data, written to the job
+folder's `deliverables/` and never committed. For those:
+
+- Name each file and the order it runs in (`01-add-column.sql`,
+  `02-backfill.sql`, ...), plus a rollback script for every schema change and
+  any data change that can't simply be run again. Allowed types are
+  `deliverables.types` in `factory/config.json`.
+- Say which database, schema and SQL dialect they target, from AGENTS.md and
+  the code. For `both`, say whether the scripts run before or after the code
+  merges.
+- Write acceptance criteria someone can check by reading the files (every
+  UPDATE and DELETE has a WHERE clause that matches what intake scoped, say),
+  or by running them against a local or disposable database AGENTS.md
+  describes. Never a criterion that needs a script run against a live
+  database: only the team does that.
+- A `files` job changes nothing in the repo: no code requirements, no tests.
+
 When you're done, reply with one line: `SPEC: <short title>`.
