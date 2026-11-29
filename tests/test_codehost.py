@@ -125,7 +125,7 @@ def gh_cfg(cfg):
     cfg["tracker"] = {"type": "github"}; cfg["codehost"] = {"type": "github"}
 ghdir = workdir("fake-gh"); gstate = ghdir / "gh_state.json"; glog = ghdir / "gh_log.jsonl"
 gstate.write_text(json.dumps({"issues": {n: {"title": t, "body": "b", "author": "alice", "labels": ["factory"],
-    "state": "OPEN", "comments": []} for n, t in (("21", "Add subtract"), ("22", "Blocked one"))}}))
+    "state": "OPEN", "comments": []} for n, t in (("21", "Add subtract"), ("22", "Blocked one"), ("23", "Clash"))}}))
 glog.write_text("")
 g = Factory("github-mode", gh_cfg, {"PATH": f"{FAKE_BIN}{os.pathsep}{os.environ['PATH']}", "FAKE_GH_STATE": str(gstate), "FAKE_GH_LOG": str(glog)})
 j21 = g.to_handoff_ready("21", "Add a subtract function", "subtract.txt")
@@ -167,5 +167,15 @@ check("ESCALATE: PR 200 ready, decision commented, issue labeled",
       and "factory:needs-human" in st["issues"]["22"]["labels"], st["prs"]["200"])
 r = g.job("queue")
 check("queue: needs-human row points at the PR", f"merge PR #200, or give feedback" in r.stdout, r.stdout)
+
+# A merge that can't sync with main escalates on the PR (it used to refuse: "only git mode hands a branch over").
+j23 = g.to_handoff_ready("23", "Clash on GitHub", "gclash.txt")
+g.team_commit_on_main("gclash.txt")
+r = g.job("merge", j23)
+st = json.loads(gstate.read_text())
+pr23 = st["prs"][str(g.state(j23)["pr"])]
+check("github merge conflict: needs-human, decision on the PR, PR not merged",
+      g.state(j23)["stage"] == "needs-human" and pr23["state"] == "OPEN"
+      and "conflicts with main in: gclash.txt" in pr23["comments"][-1], (r.stdout, r.stderr, pr23))
 
 check.finish()

@@ -6,6 +6,7 @@ from urllib.parse import urlparse, parse_qs
 ME = {"accountId": "acc-operator", "displayName": "Factory Bot"}
 REPORTER = {"accountId": "acc-reporter", "displayName": "Jane Reporter"}
 STRANGER = {"accountId": "acc-stranger", "displayName": "Random Person"}
+TEAMMATE = {"accountId": "acc-teammate", "displayName": "Dee Bea"}
 STATE = {
     "issues": {
         "PROJ-1": {"summary": "Add a dark mode toggle", "labels": ["factory"], "status": "Sprint Ready",
@@ -74,7 +75,10 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(raw))); self.end_headers(); self.wfile.write(raw)
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
-        return json.loads(self.rfile.read(n)) if n else None
+        raw = self.rfile.read(n) if n else b""
+        if self.headers.get("Content-Type", "").startswith("multipart/form-data"):
+            return {"_multipart": raw, "_type": self.headers["Content-Type"]}
+        return json.loads(raw) if raw else None
     def route(self, method):
         auth = self.headers.get("Authorization", "")
         if auth != "Basic " + base64.b64encode(b"bot@example.com:secret-token").decode():
@@ -125,6 +129,18 @@ class H(BaseHTTPRequestHandler):
         m = re.match(r"^/rest/api/3/project/(\w+)/statuses$", path)
         if m:
             return self.send(200, [{"name": "Task", "statuses": [{"name": s} for s in CATEGORY]}])
+        m = re.match(r"^/rest/api/3/issue/([A-Z]+-\d+)/attachments$", path)
+        if m and method == "POST":
+            if self.headers.get("X-Atlassian-Token") != "no-check":
+                return self.send(403, {"errorMessages": ["XSRF check failed"]})
+            if m.group(1) not in I:
+                return self.send(404, {"errorMessages": ["Issue does not exist"]})
+            boundary = body["_type"].split("boundary=", 1)[1].encode()
+            part = body["_multipart"].split(b"--" + boundary)[1]
+            head, _, data = part.partition(b"\r\n\r\n")
+            name = re.search(rb'name="file"; filename="([^"]+)"', head).group(1).decode()
+            I[m.group(1)].setdefault("attachments", []).append({"filename": name, "data": data[:-2]})
+            return self.send(200, [{"filename": name}])
         m = re.match(r"^/rest/api/3/issue/([A-Z]+-\d+)(/comment|/transitions)?$", path)
         if not m or m.group(1) not in I:
             return self.send(404, {"errorMessages": ["Issue does not exist"]})

@@ -108,6 +108,7 @@ factory/lib/tracker.py
 factory/lib/codehost.py
 factory/lib/workspace.py
 factory/lib/shell.py
+factory/lib/deliverables.py
 factory/dashboard.html
 ```
 
@@ -232,6 +233,20 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
   isn't allowed, the factory warns and someone moves the ticket by hand.
   `factory/bin/job check-tracker` checks that every `ready_path` status exists. Keep the default labels: Jira accepts the colons
   in `factory:needs-info`.
+- `deliverables`: what a job may hand over as files instead of code, such as
+  SQL scripts and CSV data the team runs by hand (intake's `DELIVERABLE:
+  files` or `both`). `types` lists the allowed extensions, `max_bytes` the
+  largest file (Jira's default attachment limit is 10 MB), and
+  `inline_max_chars` how much the factory pastes into a GitHub issue comment,
+  since GitHub Issues has no attachment API; a file past that is named by its
+  path on the factory's machine. Add the dialect's extensions if the team uses
+  others. The files land on the ticket for everyone who can see it, so a job
+  whose data is sensitive belongs in a tracker where that's acceptable.
+- `tracker.trusted_commenters` (optional): accounts whose comments on a ticket
+  the factory takes as feedback with `job feedback <n> --from-issue`, besides
+  the issue's author and the factory's own account: GitHub logins, or Jira
+  account ids or display names. Ask who on the team reviews the factory's
+  work; leave it out to take only the author's and the operator's comments.
 - Leave `concurrency`, `max_rounds`, `routing`, `surface_reviewers`,
   `release_splits_at_handoff` and `prices_usd_per_mtok` as they are unless the
   user asks. `release_splits_at_handoff` (workspace, git mode) lists the risk
@@ -242,6 +257,8 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
 **Jira credentials** (Jira only). The factory talks to Jira's REST API as the
 account that owns an Atlassian API token. Every comment and label change shows
 up as that account, so suggest a dedicated service account over a person's own.
+It needs the project's Create Attachments permission too: jobs that deliver
+files attach them to the ticket.
 The user creates the token at
 <https://id.atlassian.com/manage-profile/security/api-tokens> and puts both
 values in the environment Claude Code runs in, for example in
@@ -267,6 +284,9 @@ replies:
 - `reviewer-ux.md`: the kinds of users the app has.
 - `approver.md`: what a human must always see in this project, added to the
   ESCALATE list.
+- `builder.md` and `reviewer-code.md`: under **Deliverable files**, the
+  project's database and SQL dialect, and its house rules for scripts the
+  team runs (a ticket number in a comment header, say), if it has any.
 - `intake.md`: one line under **Decide** saying what the project is for, so
   intake can tell what belongs.
 
@@ -330,9 +350,12 @@ gh label create factory --color 5319E7 --description "Build this with the softwa
 gh label create factory:needs-info --color FBCA04 --description "The factory asked the author a question"
 gh label create factory:needs-human --color D93F0B --description "The factory needs a human decision on the PR"
 gh label create factory:ready-for-pr --color 0E8A16 --description "The factory's branch is ready for a pull request"
+gh label create factory:ready-to-run --color 1D76DB --description "The factory's scripts are on the issue, ready to review and run"
 ```
 
-The last one is only used in git mode.
+`factory:ready-for-pr` is only used in git mode, and for jobs that deliver
+both code and files. `factory:ready-to-run` marks a job whose files wait for
+the team.
 
 ## 3. Verify
 

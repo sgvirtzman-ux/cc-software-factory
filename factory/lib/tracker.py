@@ -12,6 +12,10 @@ Every adapter returns issues in one shape:
 
 `factory` marks comments the factory posted itself, so a reply from the
 author or the operator can be told apart from the factory's own question.
+
+`attaches` says whether the tracker takes file attachments (Jira does; GitHub
+Issues has no API for them), which is how a job's deliverable files reach the
+team.
 """
 
 import base64
@@ -19,6 +23,7 @@ import json
 import os
 import re
 import subprocess
+import uuid
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
@@ -45,6 +50,7 @@ def load(config, repo):
 
 class GitHub:
     kind = "github"
+    attaches = False  # no attachment API: deliverable files go inline in the comment
 
     def __init__(self, repo, slug=None):
         self.repo = repo
@@ -166,6 +172,7 @@ class Jira:
     """
 
     kind = "jira"
+    attaches = True
 
     def __init__(self, tracker, labels):
         missing = [k for k in ("site", "project", "merged_status") if not tracker.get(k)]
@@ -202,12 +209,13 @@ class Jira:
                                "(see INSTALL.md: Jira)")
         return "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode()
 
-    def _req(self, method, path, body=None, query=None):
+    def _req(self, method, path, body=None, query=None, raw=None, headers=None):
+        """One REST call. `raw` is (bytes, content type) for a body that isn't JSON."""
         url = self.site + path + ("?" + urlencode(query) if query else "")
-        data = json.dumps(body).encode() if body is not None else None
+        data, content_type = raw if raw else (json.dumps(body).encode() if body is not None else None, "application/json")
         req = Request(url, data=data, method=method, headers={
             "Authorization": self._auth(), "Accept": "application/json",
-            "Content-Type": "application/json"})
+            "Content-Type": content_type, **(headers or {})})
         try:
             with urlopen(req, timeout=30) as res:
                 raw = res.read()
@@ -320,6 +328,15 @@ class Jira:
             "project": {"key": self.project}, "summary": title[:255], "description": md_to_adf(body),
             "issuetype": {"name": self.issue_type}, "labels": list(labels)}})
         return res["key"]
+
+    def attach(self, key, name, data):
+        """Attach a file to the issue (multipart/form-data, as Jira's REST API wants it)."""
+        boundary = f"factory-{uuid.uuid4().hex}"
+        safe = name.replace('"', "")
+        body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{safe}"\r\n'
+                "Content-Type: application/octet-stream\r\n\r\n").encode() + data + f"\r\n--{boundary}--\r\n".encode()
+        self._req("POST", self._issue_path(key, "/attachments"), raw=(body, f"multipart/form-data; boundary={boundary}"),
+                  headers={"X-Atlassian-Token": "no-check"})
 
     def relate(self, key, other):
         """Link two issues with link_type (default Relates). Returns None, or why it couldn't."""

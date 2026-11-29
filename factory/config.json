@@ -10,7 +10,8 @@
     "queue": "factory",
     "needs_info": "factory:needs-info",
     "needs_human": "factory:needs-human",
-    "handoff": "factory:ready-for-pr"
+    "handoff": "factory:ready-for-pr",
+    "files_ready": "factory:ready-to-run"
   },
   "routing": {
     "low":    { "code": "haiku" },
@@ -20,6 +21,11 @@
   "surface_reviewers": {
     "ui": { "ux": "sonnet", "ui": "haiku" },
     "security": { "security": "opus" }
+  },
+  "deliverables": {
+    "types": [".sql", ".csv", ".tsv", ".json", ".txt"],
+    "max_bytes": 10000000,
+    "inline_max_chars": 60000
   },
   "protected_paths": [
     "factory/checks.sh",

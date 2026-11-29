@@ -72,6 +72,10 @@ class GitHub:
         if self._gh_json("pr", "view", str(job["pr"]), "--json", "isDraft")["isDraft"]:
             self._gh("pr", "ready", str(job["pr"]))
 
+    def ready(self, job):
+        """Mark the PR ready for review without merging it (a job whose files a person runs first)."""
+        self._ready(job)
+
     def escalate(self, job, body):
         """Mark the PR ready and put the decision on it. Returns True if posted."""
         if not job.get("pr"):
