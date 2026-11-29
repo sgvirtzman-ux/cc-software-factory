@@ -178,6 +178,11 @@ class Jira:
         self.merged_status = tracker["merged_status"]
         self.ready_status = tracker.get("ready_status")
         self.start_status = tracker.get("start_status")
+        # The statuses a new ticket passes through on its way to ready_status,
+        # one transition each, when the workflow has no direct move.
+        self.ready_path = list(tracker.get("ready_path") or [])
+        if self.ready_path and not self.ready_status:
+            raise TrackerError("config.json tracker.ready_path needs ready_status, the status it leads to")
         base = f'project = "{self.project}" AND labels = "{labels["queue"]}"'
         if self.ready_status:
             # Issues ready for work, plus the ones the factory already started.
@@ -345,14 +350,27 @@ class Jira:
 
     def make_ready(self, key):
         """Move an issue the factory filed to ready_status, if one is set, so the
-        queue sees it. Returns None, or why it couldn't."""
+        queue sees it: through each ready_path status in turn, then ready_status.
+        A ticket already partway along starts from where it is. Returns None, or
+        why it couldn't."""
         if not self.ready_status:
             return None
+        path = [s for s in self.ready_path if s.casefold() != self.ready_status.casefold()] + [self.ready_status]
         try:
-            why = self.transition_to(key, self.ready_status)
+            here = self.status(key).casefold()
+            names = [s.casefold() for s in path]
+            if here in names:
+                path = path[names.index(here) + 1:]
+            for step in path:
+                why = self.transition_to(key, step)
+                if why:
+                    break
         except TrackerError as e:
             why = str(e)
-        return why and f"move it to {self.ready_status} by hand for the factory to pick it up: {why}"
+        if not why:
+            return None
+        hint = "" if self.ready_path else "; if the workflow needs stops on the way, list them in tracker.ready_path"
+        return f"move it to {self.ready_status} by hand for the factory to pick it up: {why}{hint}"
 
     def on_started(self, job):
         """Move the issue to start_status, if one is set, once intake accepts it.
@@ -415,6 +433,11 @@ class Jira:
             if status.casefold() not in names:
                 raise TrackerError(f"{setting}: project {self.project} has no status named {status!r}")
             lines.append(f"{setting}: {status!r} exists in {self.project}")
+        for status in self.ready_path:
+            if status.casefold() not in names:
+                raise TrackerError(f"ready_path: project {self.project} has no status named {status!r}")
+        if self.ready_path:
+            lines.append(f"ready_path: new tickets move {' → '.join(self.ready_path + [self.ready_status])}")
         lines.append(f"queue JQL: {self.queue_jql}")
         lines.append(f"issues in the queue: {len(self.list_queue(label))}")
         return lines

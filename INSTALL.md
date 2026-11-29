@@ -190,6 +190,7 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
     "project": "<KEY>",
     "issue_type": "Task",
     "ready_status": "Sprint Ready",
+    "ready_path": ["Grooming Ready"],
     "start_status": "In Progress",
     "merged_status": "QA Ready"
   }
@@ -205,7 +206,9 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
 
   The factory makes one move at a time, so each move must be allowed directly
   in the workflow: `ready_status` → `start_status` → `merged_status`, and
-  `start_status` → `ready_status` for rejections.
+  `start_status` → `ready_status` for rejections. `ready_path` only matters in a workspace, for
+  the tickets the factory files itself; leave it out if new tickets can move
+  straight to `ready_status`.
 
   If the Jira project's tickets span several repos, give each repo's install
   its own queue label, such as `"queue": "factory:<repo>"`, and tell the user
@@ -220,9 +223,14 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
   loses track of its own jobs. In a workspace, the factory files a ticket for
   each other repo an issue needs, links it to the original with the
   `link_type` link (default `"Relates"`; set it if the site renamed that type),
-  and moves it to `ready_status` so the queue sees it. That move must be
-  allowed directly from the project's initial status; if it isn't, the factory
-  warns and someone moves the ticket by hand. Keep the default labels: Jira accepts the colons
+  and moves it to `ready_status` so the queue sees it. New tickets start in
+  the project's initial status (often `Open`), and the factory makes one move
+  at a time. If the workflow has no direct move from there to `ready_status`,
+  list the statuses in between, in order, as `ready_path`, e.g.
+  `"ready_path": ["Grooming Ready"]` for Open → Grooming Ready → Sprint Ready.
+  A ticket already partway along starts from where it is. If a move still
+  isn't allowed, the factory warns and someone moves the ticket by hand.
+  `factory/bin/job check-tracker` checks that every `ready_path` status exists. Keep the default labels: Jira accepts the colons
   in `factory:needs-info`.
 - Leave `concurrency`, `max_rounds`, `routing`, `surface_reviewers` and
   `prices_usd_per_mtok` as they are unless the user asks.

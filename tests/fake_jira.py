@@ -39,6 +39,7 @@ TRANSITIONS = {
     "On Hold": ["Sprint Ready"], "Done": ["Reopened"], "Inactive": [],
 }
 TID = {name: str(100 + 10 * n) for n, name in enumerate(CATEGORY)}
+TID_NAME = {v: k for k, v in TID.items()}
 LOG = []
 
 TEXT_BLOCKS = {"paragraph", "heading"}

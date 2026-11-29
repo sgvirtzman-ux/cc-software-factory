@@ -175,9 +175,16 @@ check("GitHub Issues in a workspace without tracker.repo: clear error", r.return
 (wsroot / "factory/config.json").write_text(json.dumps(cfg, indent=2))
 
 # An issue that spans repos: intake's `## Other repos` becomes one ticket per repo.
-cfg4 = dict(cfg, concurrency=10); (wsroot / "factory/config.json").write_text(json.dumps(cfg4, indent=2))
+cfg4 = dict(cfg, concurrency=10, tracker=dict(cfg["tracker"], ready_path=["Grooming Ready"]))
+(wsroot / "factory/config.json").write_text(json.dumps(cfg4, indent=2))
+r = job("check-tracker")
+check("check-tracker shows the ready path", "ready_path: new tickets move Grooming Ready → Sprint Ready" in r.stdout, r.stdout + r.stderr)
+bad = dict(cfg4, tracker=dict(cfg4["tracker"], ready_path=["Groomed"])); (wsroot / "factory/config.json").write_text(json.dumps(bad))
+r = job("check-tracker", ok=False)
+check("check-tracker catches a ready_path status the project lacks", r.returncode != 0 and "'Groomed'" in r.stderr, r.stderr)
+(wsroot / "factory/config.json").write_text(json.dumps(cfg4, indent=2))
 fj.STATE["next"] = 100; fj.STATE["links"] = []
-fj.STATE["create_status"] = "Grooming Ready"  # new tickets land here; it moves straight to Sprint Ready
+fj.STATE["create_status"] = "Open"  # new tickets land here; Open → Grooming Ready → Sprint Ready
 def accept_split(jid, repo, other):
     (jd(jid) / "intake.md").write_text(f"DECISION: ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: yes\nREPO: {repo}\n\n"
                                        f"## Summary\n- ok\n\n## Scope\nThe API part.\n\n## Other repos\n{other}")
@@ -206,9 +213,11 @@ check("split: one ticket per other repo, with intake's titles",
       and I.get("PROJ-101", {}).get("summary") == "Email the CSV export nightly", {k: I[k]["summary"] for k in I if k >= "PROJ-100"})
 check("split: an independent part is queued and fixed to its repo", sorted(I["PROJ-100"]["labels"]) == ["factory", "factory:repo-b"], I["PROJ-100"]["labels"])
 check("split: a part that waits isn't queued yet", I["PROJ-101"]["labels"] == ["factory:repo-c"], I["PROJ-101"]["labels"])
-check("split: the queued ticket moves to ready_status; the waiting one stays put",
-      I["PROJ-100"]["status"] == "Sprint Ready" and I["PROJ-101"]["status"] == "Grooming Ready",
+check("split: the queued ticket walks Open → Grooming Ready → Sprint Ready; the waiting one stays Open",
+      I["PROJ-100"]["status"] == "Sprint Ready" and I["PROJ-101"]["status"] == "Open",
       (I["PROJ-100"]["status"], I["PROJ-101"]["status"]))
+moves = [fj.TID_NAME[b["transition"]["id"]] for m, p, b in fj.LOG if m == "POST" and p == "/rest/api/3/issue/PROJ-100/transitions"]
+check("split: one transition per step, in order", moves == ["Grooming Ready", "Sprint Ready"], moves)
 d100 = adf_to_text(I["PROJ-100"]["description"])
 check("split: the ticket names its parent, its scope and the original request",
       "Split from PROJ-20" in d100 and "`repo-b`" in d100 and "A button that downloads the export." in d100
@@ -233,10 +242,13 @@ job("advance", j100, "spec")
 check("a split ticket's job never splits again", "PROJ-102" not in I and not st(j100).get("split_issues")
       and st(j100)["repo"] == "repo-b", st(j100))
 
+I["PROJ-101"]["status"] = "Grooming Ready"  # someone groomed it while it waited
 job("merged", j20)
 check("parent merged: the waiting ticket joins the queue", "factory" in I["PROJ-101"]["labels"]
       and "PROJ-20 merged" in adf_to_text(I["PROJ-101"]["comments"][-1]["body"]) and st(j20)["split_issues"][1]["queued"]
       and I["PROJ-101"]["status"] == "Sprint Ready", I["PROJ-101"])
+moves = [fj.TID_NAME[b["transition"]["id"]] for m, p, b in fj.LOG if m == "POST" and p == "/rest/api/3/issue/PROJ-101/transitions"]
+check("a ticket already partway along starts from where it is", moves == ["Sprint Ready"], moves)
 
 # Filing problems never block the job: they're warnings, and named on the issue.
 cfg5 = dict(cfg4, tracker=dict(cfg["tracker"], link_type="Nope")); (wsroot / "factory/config.json").write_text(json.dumps(cfg5, indent=2))
@@ -244,12 +256,13 @@ ticket(21, "Spans three repos")
 j21 = job("create", "PROJ-21").stdout.strip()
 accept_split(j21, "repo-c", "### repo-a: Part A\nA.\n\n### repo-b: Part B\nB.\n")
 fj.STATE["faults"] = [{"method": "POST", "path": "/rest/api/3/issue", "skip": 0}]
-fj.STATE["create_status"] = "Open"  # a workflow where Open can't jump to Sprint Ready
+fj.STATE["create_status"] = "Open"  # no ready_path here, and Open can't jump to Sprint Ready
 r = job("advance", j21, "spec")
 c = adf_to_text(I["PROJ-21"]["comments"][-1]["body"])
 check("split: a failed create, a bad link type and a blocked move are warnings; the job goes on",
       st(j21)["stage"] == "spec" and "no ticket filed for repo-a" in r.stderr and "wasn't linked" in r.stderr
-      and "tracker.link_type" in r.stderr and "move it to Sprint Ready by hand" in r.stderr, r.stderr)
+      and "tracker.link_type" in r.stderr and "move it to Sprint Ready by hand" in r.stderr
+      and "tracker.ready_path" in r.stderr, r.stderr)
 check("split: the issue says which part to file by hand",
       "`repo-a`: couldn't be filed, so file it by hand" in c and "`repo-b`: PROJ-102" in c
       and [x["repo"] for x in st(j21)["split_issues"]] == ["repo-b"], c)
