@@ -118,9 +118,17 @@ isn't left as a note for someone to act on: intake writes a brief per other
 repo under `## Other repos`, and when the job is accepted, `job advance` files
 each brief as its own ticket, labeled `factory:<repo>` so its intake doesn't
 have to guess the repo. Each ticket then runs as an ordinary job. That keeps one repo per job
-and still sees the whole issue built. A brief marked `WAITS: yes` (it needs
-the first job's change merged before it can be built) is filed without the
-`factory` label, and the merge adds it. A split ticket's job never splits
+and still sees the whole issue built. A brief marked `WAITS: yes` (it builds
+on the first job's change) is filed without the `factory` label, and the
+factory adds it later. For a high risk job that's at the merge. For a low or
+medium risk job in git mode (`release_splits_at_handoff`) it's at handoff,
+once the branch has passed the gate and every review and only the team's PR
+is left, because waiting days for a PR to merge would hold up work whose
+contract is already settled. If that change then goes back for feedback or
+is rejected, the early tickets get a comment and the operator a warning.
+Pausing a job that's already running is left to a person, who knows whether
+the change matters to it. `WAITS: merge` is for dependencies that really need
+the merge, such as a package that's only published then. A split ticket's job never splits
 again, so two repos can't keep handing work back and forth. Filing is best effort:
 a ticket that can't be filed is a warning and a line on the issue, never a
 reason to stop the job that's already accepted.

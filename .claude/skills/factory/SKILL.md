@@ -172,8 +172,9 @@ finished:
   runs the gate again, and pushes. On GitHub it then merges the PR, ending in
   `merged`. In git mode it ends in `handoff` instead: the issue gets a comment
   that the branch is ready for a pull request, and the job waits, without a
-  slot, until the team merges it. If any of that fails it moves the job to
-  `needs-human` and says why. On Jira it
+  slot, until the team merges it. Tickets the job split off that were
+  waiting for that point join the queue now, so run `factory/bin/job queue`
+  again. If any of that fails it moves the job to `needs-human` and says why. On Jira it
   also comments with the PR and moves the issue to the configured
   `merged_status`; if Jira refuses that move it prints a warning but the job
   is still `merged`. Pass the warning on to the user.
@@ -254,7 +255,9 @@ new feature, ask.
   ```
 
   It saves `feedback-<k>.md` and starts the next round with a fresh round
-  budget. Go to **build** with
+  budget. If the job split off tickets that were queued at handoff, it warns
+  that they build on a change that's moving again: pass that on, since
+  whether to pause their jobs is the user's call. Go to **build** with
   `The user gave feedback: read feedback-<k>.md and address it, push, and update build.md for round <N>.`
   and continue like any job.
 - **Rejecting or benching a `needs-info`, `needs-human` or `handoff` job**:
@@ -270,7 +273,8 @@ new feature, ask.
   labels, closes the job's PR or deletes its pushed branch, and moves the job
   to Done. On
   Jira, a ticket the factory had moved to its in-progress status goes back to
-  its ready status; pass on any warning. The
+  its ready status; pass on any warning, including one that tickets queued at
+  handoff build on the change being rejected. The
   issue stays open; to bring it back, delete `factory/jobs/<id>` and add the
   `factory` label again.
 - **An answer to a `needs-info` question**: post their words on the issue,
