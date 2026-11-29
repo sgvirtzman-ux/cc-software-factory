@@ -25,7 +25,7 @@ f = Factory("git-mode", jira_git, {"JIRA_EMAIL": "bot@example.com", "JIRA_API_TO
                                    "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1", "PATH": minimal_path()})
 I.clear()
 desc = {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "x"}]}]}
-for n, title in [(11, "Greeting"), (12, "Rebased"), (13, "Squashed"), (14, "Feedback"), (15, "Rejected")]:
+for n, title in [(11, "Greeting"), (12, "Rebased"), (13, "Squashed"), (14, "Feedback"), (15, "Rejected"), (16, "Clash"), (17, "Nameless")]:
     I[f"PROJ-{n}"] = {"summary": title, "labels": ["factory"], "status": "Sprint Ready", "description": desc, "comments": []}
 
 r = f.job("check-tracker")
@@ -97,6 +97,26 @@ r = f.job("reject", j15, stdin="We'll do it differently.\n")
 check("reject on handoff: remote branch deleted, labels off, back to Sprint Ready",
       not f.remote_has(br) and not any(l.startswith("factory") for l in I["PROJ-15"]["labels"])
       and I["PROJ-15"]["status"] == "Sprint Ready", (f.remote_has(br), I["PROJ-15"]["labels"], I["PROJ-15"]["status"], r.stderr))
+
+# Syncing with main fails: a real conflict names the files; any other failure shows git's own words.
+j16 = f.to_handoff_ready("PROJ-16", "Clash", "clash.txt")
+f.team_commit_on_main("clash.txt")  # the same file, different content
+f.job("merge", j16)
+why = (f.dir(j16) / "decision.md").read_text()
+check("merge conflict: needs-human, names the conflicting file", f.state(j16)["stage"] == "needs-human"
+      and "conflicts with main in: clash.txt" in why and "CONFLICT" in why, why)
+j17 = f.to_handoff_ready("PROJ-17", "Nameless", "nameless.txt")
+f.team_commit_on_main("team3.txt")  # main moved, so syncing makes a merge commit
+env, empty = f.env, workdir("no-git-identity")
+f.env = {k: v for k, v in env.items() if not k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))}
+f.env.update(HOME=str(empty), XDG_CONFIG_HOME=str(empty), GIT_CONFIG_NOSYSTEM="1",
+             GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="user.useConfigOnly", GIT_CONFIG_VALUE_0="true")
+f.job("merge", j17)
+f.env = env
+why = (f.dir(j17) / "decision.md").read_text()
+check("merge fails without a git identity: says so, doesn't claim a conflict", f.state(j17)["stage"] == "needs-human"
+      and "git couldn't merge main into the branch" in why and "conflict" not in why.lower()
+      and "tell me who you are" in why.lower(), why)
 srv.shutdown()
 
 # ================= github mode + GitHub Issues (unchanged behaviour) =================
