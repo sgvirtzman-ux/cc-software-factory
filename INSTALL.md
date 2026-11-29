@@ -232,8 +232,12 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
   isn't allowed, the factory warns and someone moves the ticket by hand.
   `factory/bin/job check-tracker` checks that every `ready_path` status exists. Keep the default labels: Jira accepts the colons
   in `factory:needs-info`.
-- Leave `concurrency`, `max_rounds`, `routing`, `surface_reviewers` and
-  `prices_usd_per_mtok` as they are unless the user asks.
+- Leave `concurrency`, `max_rounds`, `routing`, `surface_reviewers`,
+  `release_splits_at_handoff` and `prices_usd_per_mtok` as they are unless the
+  user asks. `release_splits_at_handoff` (workspace, git mode) lists the risk
+  levels whose split-off tickets join the queue once the job's branch is ready
+  for a PR, instead of waiting for it to merge; `[]` makes every one wait for
+  the merge.
 
 **Jira credentials** (Jira only). The factory talks to Jira's REST API as the
 account that owns an Atlassian API token. Every comment and label change shows

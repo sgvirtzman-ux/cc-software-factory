@@ -20,8 +20,8 @@ python3 tests/test_workspace.py       # one suite, with each check printed
 | Suite | Covers |
 | --- | --- |
 | `test_jira.py` | Jira tracker: queue, intake comments, reply detection, labels, ready → start → merged moves, rejects, new issues, ADF; non-ASCII issue text through Windows-style cp1252 pipes; a failed `create` leaves no job folder; a builder's live data request reaches the ticket whole |
-| `test_codehost.py` | Git mode (handoff; no-ff, rebase and squash merges) and GitHub mode (draft PR, escalate, merge) |
-| `test_workspace.py` | Workspace mode: several repos, intake's `REPO`, label override, `branch_format`, CRLF checks scripts; an issue that spans repos filed as one linked ticket per other repo, `WAITS: yes` queued on merge, no re-splitting, filing failures as warnings |
+| `test_codehost.py` | Git mode (handoff; no-ff, rebase and squash merges; a conflict, and a sync that fails for another reason) and GitHub mode (draft PR, escalate, merge) |
+| `test_workspace.py` | Workspace mode: several repos, intake's `REPO`, label override, `branch_format`, CRLF checks scripts; an issue that spans repos filed as one linked ticket per other repo, `WAITS: yes` queued at handoff (low/medium risk) or merge (high risk, `WAITS: merge`), heads-ups on feedback or reject after an early release, no re-splitting, filing failures as warnings |
 | `test_windows.py` | Python launcher, msvcrt locking, Git Bash vs WSL, all simulated |
 | `test_dashboard.py` | `factory/bin/dashboard`: localhost only, already running, port taken |
 | `test_github.py` | Regression: the GitHub Issues + PRs setup behaves exactly as at a git ref (default `HEAD`) |
@@ -29,6 +29,9 @@ python3 tests/test_workspace.py       # one suite, with each check printed
 Before committing a change to `factory/`, run `python3 tests/run_all.py`: every
 suite must pass and the regression must report "all the same". A deliberate
 behaviour change shows as a DIFF; say so in the PR.
+
+The suites set their own git identity (`BASE_ENV` in `support.py`), so they
+need no `user.name` or `user.email` on the machine.
 
 Every factory process the suites start runs with `EncodingWarning` as an error
 (`STRICT_ENCODING` in `support.py`), so a file read or write, or a text-mode

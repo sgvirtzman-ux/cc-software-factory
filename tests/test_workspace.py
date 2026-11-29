@@ -185,8 +185,8 @@ check("check-tracker catches a ready_path status the project lacks", r.returncod
 (wsroot / "factory/config.json").write_text(json.dumps(cfg4, indent=2))
 fj.STATE["next"] = 100; fj.STATE["links"] = []
 fj.STATE["create_status"] = "Open"  # new tickets land here; Open → Grooming Ready → Sprint Ready
-def accept_split(jid, repo, other):
-    (jd(jid) / "intake.md").write_text(f"DECISION: ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: yes\nREPO: {repo}\n\n"
+def accept_split(jid, repo, other, risk="low"):
+    (jd(jid) / "intake.md").write_text(f"DECISION: ACCEPT\nRISK: {risk}\nSURFACES: none\nRESCOPED: yes\nREPO: {repo}\n\n"
                                        f"## Summary\n- ok\n\n## Scope\nThe API part.\n\n## Other repos\n{other}")
     route(jid)
 ticket(20, "Export orders as CSV")
@@ -226,7 +226,8 @@ check("split: each ticket is linked to the parent in Jira",
       fj.STATE["links"] == [("Relates", "PROJ-100", "PROJ-20"), ("Relates", "PROJ-101", "PROJ-20")], fj.STATE["links"])
 c = adf_to_text(I["PROJ-20"]["comments"][-1]["body"])
 check("split: the parent's issue lists the new tickets",
-      "split into other repos" in c and "`repo-b`: PROJ-100" in c and "`repo-c`: PROJ-101 (queued once this ticket merges)" in c, c)
+      "split into other repos" in c and "`repo-b`: PROJ-100" in c
+      and "`repo-c`: PROJ-101 (queued once this ticket's branch is ready for a pull request)" in c, c)
 check("split: job.json records the tickets",
       [(x["repo"], x["issue"], x["queued"]) for x in s20["split_issues"]] == [("repo-b", "PROJ-100", True), ("repo-c", "PROJ-101", False)], s20)
 r = job("queue")
@@ -266,6 +267,73 @@ check("split: a failed create, a bad link type and a blocked move are warnings; 
 check("split: the issue says which part to file by hand",
       "`repo-a`: couldn't be filed, so file it by hand" in c and "`repo-b`: PROJ-102" in c
       and [x["repo"] for x in st(j21)["split_issues"]] == ["repo-b"], c)
+
+# A low or medium risk job releases `WAITS: yes` tickets at handoff ("ready for a PR"); `WAITS: merge`
+# and high risk jobs wait for the merge. If the change goes back or dies, the early tickets hear about it.
+(wsroot / "factory/config.json").write_text(json.dumps(cfg4, indent=2))
+fj.STATE["create_status"] = "Open"
+def to_handoff(jid, filename):
+    build(jid, filename)
+    assert gate(jid).returncode == 0
+    job("advance", jid, "review"); (jd(jid) / f"round-{st(jid)['round']}/review-code.md").write_text("VERDICT: PASS\n")
+    job("sync", jid); job("advance", jid, "approve")
+    (jd(jid) / "decision.md").write_text("APPROVE\n\n## Summary\n- good\n")
+    r = job("merge", jid)
+    assert st(jid)["stage"] == "handoff", r.stdout + r.stderr
+def split(jid, repo):
+    return next(x for x in st(jid)["split_issues"] if x["repo"] == repo)
+
+ticket(22, "Orders API with a billing client")
+j22 = job("create", "PROJ-22").stdout.strip()
+accept_split(j22, "repo-a", "### repo-b: Call the new orders endpoint\nWAITS: yes\nUse it.\n\n"
+                            "### repo-c: Bump the orders client\nWAITS: merge\nNeeds the published client.\n", risk="medium")
+job("advance", j22, "spec")
+b22, c22 = split(j22, "repo-b"), split(j22, "repo-c")
+c = adf_to_text(I["PROJ-22"]["comments"][-1]["body"])
+check("medium risk: WAITS: yes waits for handoff, WAITS: merge for the merge",
+      (b22["release"], c22["release"]) == ("handoff", "merge")
+      and f"`repo-b`: {b22['ref']} (queued once this ticket's branch is ready for a pull request)" in c
+      and f"`repo-c`: {c22['ref']} (queued once this ticket merges)" in c, c)
+check("medium risk: neither waiting ticket is queued before handoff",
+      I[b22["issue"]]["labels"] == ["factory:repo-b"] and I[c22["issue"]]["labels"] == ["factory:repo-c"])
+check("the waiting ticket says what it waits for", "ready for a pull request" in adf_to_text(I[b22["issue"]]["description"]))
+to_handoff(j22, "orders-api.txt")
+b = I[b22["issue"]]
+check("handoff: the WAITS: yes ticket joins the queue and walks to Sprint Ready",
+      "factory" in b["labels"] and b["status"] == "Sprint Ready" and split(j22, "repo-b")["queued_at"] == "handoff", b)
+note = adf_to_text(b["comments"][-1]["body"])
+check("handoff: it's told the change isn't merged yet, and where it is",
+      "ready for a pull request" in note and "isn't merged into `main` yet" in note and st(j22)["branch"] in note, note)
+check("handoff: the WAITS: merge ticket still waits", "factory" not in I[c22["issue"]]["labels"], I[c22["issue"]]["labels"])
+r = job("queue")
+check("handoff: the released ticket shows up as new work", f"new\t{b22['ref']}" in r.stdout and c22["ref"] not in r.stdout, r.stdout)
+r = job("feedback", j22, stdin="Rename the endpoint.\n")
+check("feedback after handoff: a warning names the early ticket", f"{b22['ref']} was queued when this job's branch" in r.stderr, r.stderr)
+check("feedback after handoff: the early ticket gets a heads-up; the waiting one doesn't",
+      "went back for changes" in adf_to_text(I[b22["issue"]]["comments"][-1]["body"])
+      and not any("heads-up" in adf_to_text(x["body"]) for x in I[c22["issue"]]["comments"]))
+
+ticket(23, "Risky schema change")
+j23 = job("create", "PROJ-23").stdout.strip()
+accept_split(j23, "repo-a", "### repo-b: Read the new column\nWAITS: yes\nRead it.\n", risk="high")
+job("advance", j23, "spec")
+b23 = split(j23, "repo-b")
+check("high risk: WAITS: yes waits for the merge", b23["release"] == "merge"
+      and "(queued once this ticket merges)" in adf_to_text(I["PROJ-23"]["comments"][-1]["body"]))
+to_handoff(j23, "schema.txt")
+check("high risk: still waiting at handoff", "factory" not in I[b23["issue"]]["labels"], I[b23["issue"]]["labels"])
+
+ticket(24, "Short-lived")
+j24 = job("create", "PROJ-24").stdout.strip()
+accept_split(j24, "repo-a", "### repo-b: Use the short-lived thing\nWAITS: yes\nUse it.\n")
+job("advance", j24, "spec"); to_handoff(j24, "short.txt")
+b24 = split(j24, "repo-b")
+r = job("reject", j24, stdin="Not doing this after all.\n")
+check("reject after handoff: the early ticket hears its base change won't merge",
+      "was rejected" in adf_to_text(I[b24["issue"]]["comments"][-1]["body"]) and b24["ref"] in r.stderr, r.stderr)
+r = job("reject", j23, stdin="No.\n")
+check("reject: a ticket that was never released gets no heads-up",
+      not any("heads-up" in adf_to_text(x["body"]) for x in I[b23["issue"]]["comments"]) and "warning" not in r.stderr, r.stderr)
 (wsroot / "factory/config.json").write_text(json.dumps(cfg, indent=2))
 
 srv.shutdown()

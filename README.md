@@ -123,8 +123,10 @@ repos into, and it builds in all of them from one session:
   repo. When an issue spans repos, intake keeps the main repo's part, and the
   factory files a ticket for each other repo, labeled `factory:<repo>` and
   linked to the original. Each ticket becomes its own job. A part that depends
-  on the first job's change gets the `factory` label only once that job
-  merges.
+  on the first job's change gets the `factory` label only once that change is
+  far enough along: when its branch is ready for a PR, for a low or medium
+  risk job in git mode, or when it merges (`release_splits_at_handoff` in
+  `config.json`).
 - Worktrees live in the workspace's `.worktrees/<repo>/<job-number>`, so nothing is
   installed into, committed to or changed in any repo. Jobs in different repos
   run side by side up to `concurrency`.

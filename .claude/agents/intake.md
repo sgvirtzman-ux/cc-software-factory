@@ -58,9 +58,13 @@ What that repo needs, in a few lines, specific about behaviour.
 
 - `<repo>` is a name from `config.json` `repos`, never this job's own repo, and
   each repo appears once.
-- Add `WAITS: yes` only when that part can't be built or tested until this
-  job's change merges (it calls an endpoint this job adds, say). The factory
-  queues it once this job merges; without the line, it's queued right away.
+- Add `WAITS: yes` only when that part builds on this job's change (it calls
+  an endpoint this job adds, say). For a low or medium risk job whose repo
+  hands branches over for a PR, the factory queues it once this job's branch
+  is ready for a pull request; otherwise once this job merges. Write
+  `WAITS: merge` instead when the part needs the change actually merged, not
+  just written and reviewed (it installs a package version that's only
+  published on merge, say). Without a `WAITS` line, it's queued right away.
 - Leave the section out when the issue needs one repo only, when your
   decision isn't ACCEPT, or when `issue.md`'s factory notes say the issue was
   split off another one.

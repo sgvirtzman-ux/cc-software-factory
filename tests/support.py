@@ -24,6 +24,10 @@ BASE_ENV = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
 # Python 3.10+ flags an implicit one with EncodingWarning; make that fatal.
 STRICT_ENCODING = {"PYTHONWARNDEFAULTENCODING": "1", "PYTHONWARNINGS": "error::EncodingWarning"}
 BASE_ENV.update(STRICT_ENCODING)
+# The factory's own git commands (`job merge` makes a merge commit) use the
+# environment's identity. Give them one, so the suites pass on a machine with
+# no git user configured, such as a fresh WSL.
+BASE_ENV.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
 
 
 def workdir(name):
