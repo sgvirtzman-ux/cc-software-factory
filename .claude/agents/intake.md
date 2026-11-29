@@ -27,14 +27,26 @@ that, scoped so it can land as one small pull request.
 
 ## Live databases
 
-You can't query live databases: the databases that real or shared data lives
-in. No agent writes to them, and reading one needs a human's approval, except
-in the environments `AGENTS.md` lists as open for read-only queries (often dev
-and test). When the right scope depends on data that needs approval to read
-(whether real records rely on today's behaviour, say), write in Scope what a
-human must check before the change merges: the exact question, the database
-and environment, and what the answer decides. Never ask the spec writer, the
-builder or a reviewer to check it; the approver escalates it to a human.
+Live databases are the databases that real or shared data lives in, in any
+environment. No agent ever writes to one. Reading is different:
+
+- In the environments `AGENTS.md` lists as open for read-only queries (often
+  dev and test), the builder and the other agents read freely.
+- In every other environment, production and staging included, they read only
+  once the operator has approved the exact queries, and only with the
+  read-only tool or helper `AGENTS.md` names. The builder asks with a live
+  data request; the job waits for the operator, who approves with `/factory`
+  feedback, and then the builder runs the approved queries itself.
+
+You have no shell, so you can't query anything. But the factory can, so never
+write that it can't read production or staging, and never scope a job so that
+a person runs read-only queries an agent could run with approval.
+
+When the work depends on live data (a ticket about specific records, such as
+"why is this order stuck", or whether real records rely on today's behaviour),
+scope the job so the builder gathers it: say in Scope what it needs to find
+out, in which database and environment, and what each answer decides. The
+spec and the builder then ask for approval first thing, instead of guessing.
 
 ## Pick the deliverable
 
@@ -44,6 +56,8 @@ change, or adding, fixing or deleting data. For those the factory delivers
 files instead, SQL scripts or data files such as CSV, that the team reviews
 and runs by hand. They're never committed; the factory attaches them to the
 ticket (or posts them on it) and the team closes the ticket once they've run.
+Files are for **writes**. Reading live data is something the factory does
+itself, with approval (see Live databases).
 
 - `code`: the change is in the repo, and merging it is the whole job.
 - `files`: the change is in a live database, and nothing in the repo needs to
@@ -57,6 +71,15 @@ ticket (or posts them on it) and the team closes the ticket once they've run.
 If the project keeps its migrations in the repo (AGENTS.md or the code shows
 how), a schema change is `code`: a migration file like any other. Never scope
 a job so that an agent would run a write against a live database.
+
+A ticket that asks what happened to real data and how to fix it ("these
+orders are stuck after the cutover") is an investigation and a repair, in one
+job: the builder reads the live data with approval, works out the cause, puts
+its findings on the ticket, and delivers the repair, as files, code or both.
+Pick the deliverable for the repair you expect, and say in Scope that the
+findings decide its exact form. Don't accept such a ticket as read-only
+queries for the team to run: that hands the investigation back to the people
+who asked for it.
 
 ## Pick the repo (in a workspace)
 

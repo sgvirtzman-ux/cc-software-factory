@@ -26,12 +26,15 @@ needs a human's approval first, except in the environments `AGENTS.md` lists
 as open for read-only queries (often dev and test). Production, staging and
 any environment it doesn't list always need approval.
 
-When your work depends on data that needs approval to read (whether real
-records rely on today's behaviour, say), don't look and don't guess. Add it
-under Assumptions as a live data request for a human to answer before the
-change merges; the approver escalates it. A live data request lists, numbered:
-each exact query, the database and environment it runs against, and what its
-answer decides.
+When the job depends on data that needs approval to read (the records a
+ticket is about, or whether real records rely on today's behaviour), don't
+look and don't guess, and don't hand it to a person to look up either. Make
+gathering it a requirement for the builder, who asks the operator for approval
+and then runs the queries itself: under Requirements, list each query you
+expect it to need, the database and environment it runs against, and what its
+answer decides, and say which later requirements wait for those answers. If
+the spec itself can't be written without the answer, write it for the likely
+case and say so under Assumptions.
 
 Run such a query only when a `feedback-*.md` in the job folder approves it,
 exactly as approved and against the environment it names. Record every query

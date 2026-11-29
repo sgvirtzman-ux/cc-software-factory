@@ -350,5 +350,8 @@ new feature, ask.
   answer a question about a job.
 - A change to a live database is a job that delivers files: scripts the team
   reviews and runs. The factory never runs them and never merges a job that
-  has them.
+  has them. Reading is different: agents read staging and production
+  themselves once the user approves the exact queries. A job whose ticket
+  needs live data stops at `needs-human` with a live data request; that's
+  expected, so show the user the request and wait for their answer.
 - One PR per issue, at most `max_rounds` rounds per job.

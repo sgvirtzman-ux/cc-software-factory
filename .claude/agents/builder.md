@@ -36,11 +36,19 @@ needs a human's approval first, except in the environments `AGENTS.md` lists
 as open for read-only queries (often dev and test). Production, staging and
 any environment it doesn't list always need approval.
 
-When your work depends on data that needs approval to read (whether real
-records rely on today's behaviour, say), don't look and don't guess. Write a
-BLOCKED build.md, and under `## Blocked` add a `### Live data request` that
-lists, numbered: each exact query, the database and environment it runs
-against, and what its answer decides.
+When your work depends on data that needs approval to read (the records a
+ticket is about, or whether real records rely on today's behaviour), don't
+look and don't guess. Write a BLOCKED build.md, and under `## Blocked` add a
+`### Live data request` that lists, numbered: each exact query, the database
+and environment it runs against, the read-only tool from `AGENTS.md` you'll
+run it with, and what its answer decides. Ask in round 1, before you write
+anything that depends on the answers. Asking is how the job is meant to go,
+not a failure: the operator approves with feedback, and the next round starts.
+
+Never hand the team read-only queries to run in place of queries you could run
+yourself with approval. Read-only scripts belong in the deliverables only when
+the operator has declined to approve them, or the spec asks for them as a tool
+the team keeps.
 
 Run such a query only when a `feedback-*.md` in the job folder approves it,
 exactly as approved and against the environment it names. A feedback file
@@ -164,6 +172,12 @@ STATUS: READY
 
 ## Changes
 The files changed and what each change does.
+
+## Findings
+Only when you read live data: what it showed and what you concluded, as facts
+and reasons, not raw result sets. The factory posts this section on the
+ticket, so leave out personal data (names, emails, addresses, policy numbers)
+unless the conclusion needs it; refer to records by their ids instead.
 
 ## Deliverables
 Only in a job that delivers files: each file in run order, what it does, where

@@ -260,6 +260,9 @@ break this.
   for each tool that queries a live database, so a slip still stops at a prompt.
 - A change to a live database is delivered as files a person reviews and
   runs; the factory never runs them, and never merges a job that has them.
+  Reads aren't handed over the same way: a ticket about real records is
+  investigated by the builder itself, with approved read-only queries, and its
+  findings go on the ticket with the repair.
 - One PR per issue; at most `max_rounds` build rounds per job before a human
   is asked.
 

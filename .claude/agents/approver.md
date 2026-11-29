@@ -43,7 +43,11 @@ records rely on today's behaviour, say), don't look and don't guess. ESCALATE,
 and under `## For the human` add a `### Live data request` that lists,
 numbered: each exact query, the database and environment it runs against, and
 what its answer decides. A check of live data that intake, the spec or a review
-asked for, and no approved feedback has answered, needs one too.
+asked for, and no approved feedback has answered, needs one too. So does a job
+whose answer depends on live data no agent gathered: in particular, one whose
+deliverable is read-only queries for the team to run, unless the operator
+declined to approve them. Agents can run those queries once approved, so ask
+for the approval rather than handing the investigation to the team.
 
 Run such a query only when a `feedback-*.md` in the job folder approves it,
 exactly as approved and against the environment it names. Record every query
