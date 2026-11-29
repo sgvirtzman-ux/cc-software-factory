@@ -90,9 +90,10 @@
   .card.done { opacity: .72; }
   .card.rejected .feature { text-decoration: line-through; text-decoration-color: var(--faint); }
   .flag.wait { color: var(--changes); }
-  .card-top { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .card-top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-bottom: 4px; }
   .num { font-family: var(--mono); font-size: 12px; color: var(--muted); }
-  .card-top .num { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Keep at least the job number; a long flag wraps to its own line instead. */
+  .card-top .num { flex: 1 1 0; min-width: 4ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pulse {
     width: 7px; height: 7px; border-radius: 50%; background: var(--active);
     animation: pulse 1.6s ease-in-out infinite;
@@ -381,7 +382,7 @@ function card(job, rounds) {
   const kind = job.deliverable || 'code'
   const [num, ...slug] = job.id.split('-')
   const flag = job.stage === 'handoff'
-      ? `<span class="flag">${kind === 'files' ? 'files ready' : kind === 'both' ? 'files + PR' : 'ready for PR'}</span>`
+      ? `<span class="flag">${kind === 'files' ? 'ready for handoff' : kind === 'both' ? 'ready for PR + handoff' : 'ready for PR'}</span>`
     : human ? '<span class="flag">your call</span>'
     : job.stage === 'needs-info' ? '<span class="flag wait">asked author</span>'
     : job.stage === 'rejected' ? '<span class="flag wait">rejected</span>' : ''
