@@ -89,6 +89,7 @@ class Factory:
         if code_file:
             self.commit_and_push(jid, code_file, "code\n")
         (d / "build.md").write_text(f"STATUS: READY\n\n# Build: {title}\n\n## Summary\n- writes the scripts\n\n"
+                                    "## Findings\nOrder 42's items never left Unprocessed: no release rule ran.\n\n"
                                     "## Deliverables\nRun 01 then 02. To undo, run 03.\n\n## Log\n")
         self.job("advance", jid, "gate")
         g = self.bin("gate", jid, ok=False)

@@ -690,6 +690,9 @@ def deliver(job):
                "too big to post here; it's at " f"`factory/jobs/{job['id']}/deliverables/{p.name}` on the factory's machine"
                if any(n == name for n, _, _ in too_big) else "below")
         lines.append(f"{i}. `{name}` ({how})")
+    findings = section(d / "build.md", "Findings") if (d / "build.md").exists() else None
+    if findings:
+        lines += ["", "#### What the factory found", "", findings]
     notes = section(d / "build.md", "Deliverables") if (d / "build.md").exists() else None
     if notes:
         lines += ["", "#### How to run them", "", notes]
