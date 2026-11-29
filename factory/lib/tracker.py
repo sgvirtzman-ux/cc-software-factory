@@ -108,9 +108,18 @@ class GitHub:
     def remove_labels(self, issue_id, labels):
         self._gh("issue", "edit", str(issue_id), "--remove-label", ",".join(labels))
 
-    def create(self, title, body, label):
-        url = self._gh("issue", "create", "--label", label, "--title", title, "--body", body).strip()
+    def create(self, title, body, labels):
+        flags = [a for label in labels for a in ("--label", label)]
+        url = self._gh("issue", "create", *flags, "--title", title, "--body", body).strip()
         return int(url.rstrip("/").rsplit("/", 1)[1])
+
+    def relate(self, issue_id, other_id):
+        """The new issue's body names #other, and GitHub links the two from that."""
+        return None
+
+    def make_ready(self, issue_id):
+        """GitHub's queue is the label alone."""
+        return None
 
     def on_started(self, job):
         """GitHub issues have no workflow status to move."""
@@ -165,9 +174,15 @@ class Jira:
         self.site = tracker["site"].rstrip("/")
         self.project = tracker["project"]
         self.issue_type = tracker.get("issue_type", "Task")
+        self.link_type = tracker.get("link_type", "Relates")
         self.merged_status = tracker["merged_status"]
         self.ready_status = tracker.get("ready_status")
         self.start_status = tracker.get("start_status")
+        # The statuses a new ticket passes through on its way to ready_status,
+        # one transition each, when the workflow has no direct move.
+        self.ready_path = list(tracker.get("ready_path") or [])
+        if self.ready_path and not self.ready_status:
+            raise TrackerError("config.json tracker.ready_path needs ready_status, the status it leads to")
         base = f'project = "{self.project}" AND labels = "{labels["queue"]}"'
         if self.ready_status:
             # Issues ready for work, plus the ones the factory already started.
@@ -300,11 +315,21 @@ class Jira:
     def remove_labels(self, key, labels):
         self._req("PUT", self._issue_path(key), body={"update": {"labels": [{"remove": l} for l in labels]}})
 
-    def create(self, title, body, label):
+    def create(self, title, body, labels):
         res = self._req("POST", "/rest/api/3/issue", body={"fields": {
-            "project": {"key": self.project}, "summary": title, "description": md_to_adf(body),
-            "issuetype": {"name": self.issue_type}, "labels": [label]}})
+            "project": {"key": self.project}, "summary": title[:255], "description": md_to_adf(body),
+            "issuetype": {"name": self.issue_type}, "labels": list(labels)}})
         return res["key"]
+
+    def relate(self, key, other):
+        """Link two issues with link_type (default Relates). Returns None, or why it couldn't."""
+        try:
+            self._req("POST", "/rest/api/3/issueLink", body={
+                "type": {"name": self.link_type}, "inwardIssue": {"key": key}, "outwardIssue": {"key": other}})
+        except TrackerError as e:
+            return f"couldn't link {key} to {other} ({self.link_type!r}; set tracker.link_type to a link type "\
+                   f"this site has): {e}"
+        return None
 
     def status(self, key):
         issue = self._req("GET", self._issue_path(key), query={"fields": "status"})
@@ -322,6 +347,30 @@ class Jira:
             return f"no transition to {status!r} from its current status (available: {names})"
         self._req("POST", self._issue_path(key, "/transitions"), body={"transition": {"id": match[0]["id"]}})
         return None
+
+    def make_ready(self, key):
+        """Move an issue the factory filed to ready_status, if one is set, so the
+        queue sees it: through each ready_path status in turn, then ready_status.
+        A ticket already partway along starts from where it is. Returns None, or
+        why it couldn't."""
+        if not self.ready_status:
+            return None
+        path = [s for s in self.ready_path if s.casefold() != self.ready_status.casefold()] + [self.ready_status]
+        try:
+            here = self.status(key).casefold()
+            names = [s.casefold() for s in path]
+            if here in names:
+                path = path[names.index(here) + 1:]
+            for step in path:
+                why = self.transition_to(key, step)
+                if why:
+                    break
+        except TrackerError as e:
+            why = str(e)
+        if not why:
+            return None
+        hint = "" if self.ready_path else "; if the workflow needs stops on the way, list them in tracker.ready_path"
+        return f"move it to {self.ready_status} by hand for the factory to pick it up: {why}{hint}"
 
     def on_started(self, job):
         """Move the issue to start_status, if one is set, once intake accepts it.
@@ -384,6 +433,11 @@ class Jira:
             if status.casefold() not in names:
                 raise TrackerError(f"{setting}: project {self.project} has no status named {status!r}")
             lines.append(f"{setting}: {status!r} exists in {self.project}")
+        for status in self.ready_path:
+            if status.casefold() not in names:
+                raise TrackerError(f"ready_path: project {self.project} has no status named {status!r}")
+        if self.ready_path:
+            lines.append(f"ready_path: new tickets move {' → '.join(self.ready_path + [self.ready_status])}")
         lines.append(f"queue JQL: {self.queue_jql}")
         lines.append(f"issues in the queue: {len(self.list_queue(label))}")
         return lines
