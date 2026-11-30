@@ -98,6 +98,38 @@ so `job merged` marks it by hand. PR creation moved from the builder into
 `factory/bin/job` for the same reason: no agent needs to know which host
 you use.
 
+**A reopened ticket is a new job.** QA tests what merged and sometimes sends it
+back: on Jira by moving the ticket to `reopened_status`, on GitHub by
+reopening the issue. If the ticket is still labeled `factory`, the queue
+lists it again and `job create` starts a new job for it, linked to the
+finished one by `reopen_of`. It isn't another round of the old job because by
+then there is nothing left to resume: the old branch is merged and deleted,
+the PR is closed, and the base has moved on, so the fix needs a new branch
+from the current base and a new PR anyway. The old job stays `merged`, an
+honest record of what shipped, what it cost and when, and how often work
+comes back becomes something you can count. The fix is a different piece of
+work, too. It's usually narrower than the ticket (QA passed seven checks and
+failed one), so it goes back through intake, which scopes it to what the
+comments say is still wrong, can ask when they don't say, and can reject a
+reopen that isn't a code problem; the spec then tests the fix and that what
+worked still does. `issue.md` tells intake the ticket was reopened and points
+at the earlier job's files. A ticket built by people outside the factory and
+then reopened comes in the same way, minus the earlier job. What counts as a
+reopen is "reopened after the latest job started": the tracker reports when
+(Jira's changelog, GitHub's issue events), and each job records the reopen it
+was started for, so a ticket that sits in `Reopened` while its fix is built
+isn't picked up twice. Before a job's work lands, a reopen is feedback on the
+same job instead (`job feedback --from-issue`): its branch is still open. The
+one muddy case is git mode's squash merge, which git can't see: a handed-off
+job's ticket can be merged, tested and reopened while the factory still
+thinks it's waiting for a PR. The queue flags that line and asks; once a
+person marks it merged, the merge leaves the ticket in `Reopened` rather than
+moving it to `merged_status` and undoing QA's call, and the reopen becomes a
+new job. The reason for a reopen is usually in a QA engineer's comment, so
+`tracker.trusted_commenters` reaches `issue.md` and intake's questions as well
+as `job feedback --from-issue`, and `job create` names anyone whose comments it
+left out.
+
 **One factory can serve many repos.** Work tracked in one place (a Jira
 project, say) often lands in several repos. Installing a factory per repo
 would mean several queues fighting over one label, and an install in every
@@ -245,8 +277,8 @@ break this.
   permission. A Jira workflow status that only a restricted group can move
   issues into would be a tighter gate; it isn't built yet.
 - Issue text reaches agents as quoted data in `issue.md`, with comments only
-  from the issue's author (the reporter, on Jira) and the factory's operator.
-  It is never part of a prompt. Intake, which reads it first, has no shell.
+  from the issue's author (the reporter, on Jira), the factory's operator and
+  the accounts in `tracker.trusted_commenters`. It is never part of a prompt. Intake, which reads it first, has no shell.
 - Agents push only their job's own branch. On GitHub only `factory/bin/job
   merge` merges, through `gh pr merge`; in git mode the factory never merges.
   The factory never deploys.

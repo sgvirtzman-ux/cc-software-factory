@@ -8,10 +8,17 @@ Every adapter returns issues in one shape:
 
   {"id": 12 | "PROJ-12", "ref": "#12" | "PROJ-12", "title": str, "body": str,
    "author": {"id": str, "name": str}, "labels": [str], "open": bool, "url": str,
+   "reopened": None | {"at": str | None, "by": str | None, "from": str | None},
    "comments": [{"author": {...}, "created": str, "body": str, "factory": bool}]}
 
 `factory` marks comments the factory posted itself, so a reply from the
 author or the operator can be told apart from the factory's own question.
+
+`reopened` is set while the issue is reopened: on GitHub, open again after
+being closed; on Jira, in `reopened_status`. It says when, by whom and from
+what, so a reopen that came after a job finished can be told apart from the
+one a job was started for (see reopened_after). The queue's issues carry a
+cheap `reopened` flag too, so the queue fetches only the ones that need it.
 
 `attaches` says whether the tracker takes file attachments (Jira does; GitHub
 Issues has no API for them), which is how a job's deliverable files reach the
@@ -24,6 +31,7 @@ import os
 import re
 import subprocess
 import uuid
+from datetime import datetime
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
@@ -33,6 +41,40 @@ MARKER = "<!-- factory -->"  # GitHub: first line of every factory comment
 
 class TrackerError(Exception):
     pass
+
+
+def parse_time(text):
+    """A tracker or job.json timestamp as an aware datetime, or None.
+
+    job.json and GitHub write `2026-11-30T21:22:40Z`; Jira writes
+    `2026-11-30T13:22:40.984-0800`. Python 3.10's fromisoformat reads neither
+    the `Z` nor the colonless offset, so normalise them first.
+    """
+    if not text:
+        return None
+    t = re.sub(r"Z$", "+00:00", str(text).strip())
+    t = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", t)
+    try:
+        return datetime.fromisoformat(t)
+    except ValueError:
+        return None
+
+
+def reopened_after(job, reopened):
+    """The issue's reopen (an issue's `reopened`) if it is news to `job`, else None.
+
+    News means it came after the job started, and isn't the reopen the job was
+    itself started for (job.json `reopened`). The second check matters because
+    job.json times are whole seconds: a job started in the same second as its
+    reopen could otherwise read as older than it.
+    """
+    if not reopened:
+        return None
+    handled = (job.get("reopened") or {}).get("at")
+    if handled and handled == reopened.get("at"):
+        return None
+    at, started = parse_time(reopened.get("at")), parse_time(job.get("started"))
+    return reopened if at and started and at > started else None
 
 
 def load(config, repo):
@@ -87,11 +129,13 @@ class GitHub:
 
     def fetch(self, issue_id):
         i = json.loads(self._gh("issue", "view", str(issue_id), "--json",
-                                "number,title,body,author,labels,state,url,comments"))
+                                "number,title,body,author,labels,state,stateReason,url,comments"))
+        reopened = i["state"] == "OPEN" and i.get("stateReason") == "REOPENED"
         return {
             "id": i["number"], "ref": f"#{i['number']}", "title": i["title"], "body": i["body"] or "",
             "author": {"id": i["author"]["login"], "name": i["author"]["login"]},
             "labels": [l["name"] for l in i["labels"]], "open": i["state"] == "OPEN", "url": i["url"],
+            "reopened": self._reopen(i["number"]) if reopened else None,
             "comments": [{
                 "author": {"id": c["author"]["login"], "name": c["author"]["login"]},
                 "created": c["createdAt"],
@@ -100,10 +144,20 @@ class GitHub:
             } for c in i["comments"]],
         }
 
+    def _reopen(self, number):
+        """When and by whom the issue was last reopened, from its events."""
+        repo = self.slug or "{owner}/{repo}"  # gh fills these in from the checkout's remote
+        out = self._gh("api", f"repos/{repo}/issues/{number}/events", "--paginate", "--jq",
+                       '.[] | select(.event == "reopened") | [.created_at, .actor.login] | @tsv')
+        lines = [l for l in out.splitlines() if l.strip()]
+        at, _, by = lines[-1].partition("\t") if lines else (None, "", None)
+        return {"at": at, "by": by or None, "from": "closed"}
+
     def list_queue(self, label):
         issues = json.loads(self._gh("issue", "list", "--label", label, "--state", "open",
-                                     "--limit", "200", "--json", "number,title"))
-        return [{"id": i["number"], "title": i["title"]} for i in issues]
+                                     "--limit", "200", "--json", "number,title,stateReason"))
+        return [{"id": i["number"], "title": i["title"], "reopened": i.get("stateReason") == "REOPENED"}
+                for i in issues]
 
     def comment(self, issue_id, body, factory=True):
         self._gh("issue", "comment", str(issue_id), "--body", f"{MARKER}\n{body}" if factory else body)
@@ -185,6 +239,10 @@ class Jira:
         self.merged_status = tracker["merged_status"]
         self.ready_status = tracker.get("ready_status")
         self.start_status = tracker.get("start_status")
+        # The status QA (or anyone) sends a finished ticket back to. Tickets in
+        # it are in the queue, and one whose job has finished starts a new job.
+        self.reopened_status = tracker.get("reopened_status")
+        self.queue_label = labels["queue"]
         # The statuses a new ticket passes through on its way to ready_status,
         # one transition each, when the workflow has no direct move.
         self.ready_path = list(tracker.get("ready_path") or [])
@@ -192,8 +250,8 @@ class Jira:
             raise TrackerError("config.json tracker.ready_path needs ready_status, the status it leads to")
         base = f'project = "{self.project}" AND labels = "{labels["queue"]}"'
         if self.ready_status:
-            # Issues ready for work, plus the ones the factory already started.
-            statuses = [self.ready_status] + ([self.start_status] if self.start_status else [])
+            # Issues ready for work, the ones the factory already started, and reopened ones.
+            statuses = [self.ready_status] + [s for s in (self.start_status, self.reopened_status) if s]
             where = "status in (" + ", ".join(f'"{x}"' for x in statuses) + ")"
         else:
             where = f'statusCategory != Done AND status != "{self.merged_status}"'
@@ -272,6 +330,7 @@ class Jira:
             if not page.get("comments") or start >= page.get("total", 0):
                 break
         me = self.me()["id"]
+        status = (f.get("status") or {}).get("name", "")
 
         def is_factory(c, text):
             props = {p.get("key") for p in c.get("properties") or []}
@@ -293,17 +352,43 @@ class Jira:
             "labels": f.get("labels") or [],
             "open": (f.get("status") or {}).get("statusCategory", {}).get("key") != "done",
             "url": f"{self.site}/browse/{i['key']}",
+            "reopened": self.reopen(i["key"], status),
             "comments": out,
         }
+
+    def is_reopened(self, status):
+        return bool(self.reopened_status) and status.casefold() == self.reopened_status.casefold()
+
+    def reopen(self, key, status=None):
+        """{"at", "by", "from"} for the issue's last move into reopened_status,
+        while it's still there; None otherwise. Reads the changelog, oldest
+        first, a page at a time."""
+        status = self.status(key) if status is None else status
+        if not self.is_reopened(status):
+            return None
+        last, start = {"at": None, "by": None, "from": None}, 0
+        while True:
+            page = self._req("GET", self._issue_path(key, "/changelog"), query={"startAt": start, "maxResults": 100})
+            values = page.get("values") or []
+            for h in values:
+                for item in h.get("items") or []:
+                    if item.get("field") == "status" and self.is_reopened(item.get("toString") or ""):
+                        last = {"at": h.get("created"), "by": (h.get("author") or {}).get("displayName"),
+                                "from": item.get("fromString")}
+            start += len(values)
+            if not values or page.get("isLast", True) or start >= page.get("total", 0):
+                return last
 
     def list_queue(self, label):
         issues, token = [], None
         while len(issues) < 200:
-            body = {"jql": self.queue_jql, "fields": ["summary"], "maxResults": 100}
+            body = {"jql": self.queue_jql, "fields": ["summary", "status"], "maxResults": 100}
             if token:
                 body["nextPageToken"] = token
             page = self._req("POST", "/rest/api/3/search/jql", body=body)
-            issues += [{"id": i["key"], "title": i["fields"].get("summary") or ""} for i in page.get("issues", [])]
+            issues += [{"id": i["key"], "title": i["fields"].get("summary") or "",
+                        "reopened": self.is_reopened((i["fields"].get("status") or {}).get("name", ""))}
+                       for i in page.get("issues", [])]
             token = page.get("nextPageToken")
             if not token or page.get("isLast", True):
                 break
@@ -402,26 +487,42 @@ class Jira:
             return str(e)
 
     def on_rejected(self, job):
-        """Put an issue the factory started back in ready_status.
+        """Put an issue the factory started back where it came from: ready_status,
+        or reopened_status for a reopened ticket (ready_status when the
+        workflow has no move back to it).
 
         Only when it's still in start_status: if a person has moved it since,
         that was their call. Returns None, or why the move failed.
         """
-        if not (self.ready_status and self.start_status):
+        back = [s for s in (self.reopened_status if job.get("reopened") else None, self.ready_status) if s]
+        if not (back and self.start_status):
             return None
         try:
             if self.status(job["issue"]).casefold() != self.start_status.casefold():
                 return None
-            return self.transition_to(job["issue"], self.ready_status)
+            for status in back:
+                why = self.transition_to(job["issue"], status)
+                if not why:
+                    return None
+            return why
         except TrackerError as e:
             return str(e)
 
     def on_merged(self, job, how):
         """Say how it merged and move the issue to merged_status.
 
+        Not when the ticket was reopened after the job started (QA tested a
+        branch the team merged before the factory noticed, say): moving it
+        would undo the reopen, which the queue takes up as a new job.
+
         Returns a warning string when the move failed; the merge itself stands.
         """
         try:
+            if reopened_after(job, self.reopen(job["issue"])):
+                self.comment(job["issue"], f"### Factory: merged\n\n{how} It was reopened since the factory "
+                                           f"started on it, so it stays in {self.reopened_status}; while it's "
+                                           f"labeled `{self.queue_label}`, the factory takes the reopen up as a new job.")
+                return None
             why = self.transition_to(job["issue"], self.merged_status)
         except TrackerError as e:
             why = str(e)
@@ -443,7 +544,7 @@ class Jira:
         lines = [f"Jira user: {self.me()['name']} ({self.me()['id']})"]
         statuses = self._req("GET", f"/rest/api/3/project/{quote(self.project)}/statuses")
         names = {s["name"].casefold() for t in statuses for s in t.get("statuses", [])}
-        for setting in ("ready_status", "start_status", "merged_status"):
+        for setting in ("ready_status", "start_status", "merged_status", "reopened_status"):
             status = getattr(self, setting)
             if status is None:
                 continue
