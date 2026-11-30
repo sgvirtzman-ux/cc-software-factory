@@ -133,6 +133,10 @@ repos into, and it builds in all of them from one session:
 - Worktrees live in the workspace's `.worktrees/<repo>/<job-number>`, so nothing is
   installed into, committed to or changed in any repo. Jobs in different repos
   run side by side up to `concurrency`.
+- On the dashboard, each job card carries its repo's color, as a stripe down
+  its left edge and on the repo's name. Repos take colors in the order
+  `repos` lists them; give one a `"color"` (any CSS color, such as
+  `"#ffd166"`) to pick its own.
 
 ## When the deliverable isn't code
 
