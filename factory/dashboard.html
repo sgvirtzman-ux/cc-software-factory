@@ -75,6 +75,7 @@
   /* Cards */
   .card {
     display: block; width: 100%; text-align: left; cursor: pointer; color: inherit;
+    position: relative; overflow: hidden;
     background: var(--card); border: 1px solid var(--line); border-radius: 10px;
     padding: 12px 12px 10px; margin-bottom: 10px;
     transition: background .15s, border-color .15s, transform .15s;
@@ -88,6 +89,15 @@
                 0 8px 24px -12px color-mix(in srgb, var(--human) 60%, transparent);
   }
   .card.done { opacity: .72; }
+  /* Workspace mode: a stripe in the job's repo color down the card's left edge. */
+  .card.has-repo::before {
+    content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: var(--repo);
+  }
+  .repo {
+    color: var(--repo, var(--muted)); background: color-mix(in srgb, var(--repo, var(--muted)) 14%, transparent);
+    padding: 0 6px; border-radius: 4px; max-width: 100%;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
   .card.rejected .feature { text-decoration: line-through; text-decoration-color: var(--faint); }
   .flag.wait { color: var(--changes); }
   .card-top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-bottom: 4px; }
@@ -106,7 +116,7 @@
   .links { display: flex; gap: 10px; font-family: var(--mono); font-size: 11px; }
   .links a { color: var(--active); text-decoration: none; }
   .links a:hover { text-decoration: underline; }
-  .meta { display: flex; gap: 10px; margin-top: 8px; font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+  .meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
   .meta .risk-high { color: var(--human); } .meta .risk-medium { color: var(--changes); }
   .chip.gate { flex: 0 0 38px; }
   .chip.FAIL { border: 1px solid transparent; color: var(--human); background: color-mix(in srgb, var(--human) 16%, transparent); }
@@ -298,6 +308,31 @@ const STAGES = new Set(COLUMNS.flatMap((c) => c.stages))
 const LIVE = new Set(['intake', 'spec', 'build', 'gate', 'review', 'approve', 'merging'])
 const SHORT = { code: 'code', ux: 'ux', ui: 'ui', security: 'sec' }
 
+// Workspace mode: each repo gets a color, in config.json `repos` order unless
+// the repo sets its own `color`, so cards from different repos tell apart at a
+// glance. Picked to sit apart from the stage colors; past these, a hash of the name.
+const REPO_COLORS = ['#6c9eff', '#ff79c6', '#f1fa8c', '#2dd4bf', '#a3e635', '#a78bfa', '#7dd3fc', '#fda4af']
+let repoColors = new Map()
+
+async function loadRepoColors() {
+  let repos
+  try { repos = JSON.parse(await fetchText('config.json')).repos } catch { return } // keep the last ones
+  repoColors = new Map(Object.entries(repos || {}).map(([name, r], n) => {
+    const own = typeof r?.color === 'string' && CSS.supports('color', r.color) ? r.color : null
+    return [name, own || REPO_COLORS[n] || hashColor(name)]
+  }))
+}
+
+function hashColor(name) {
+  let h = 0
+  for (const c of name) h = (h * 31 + c.codePointAt(0)) >>> 0
+  return `hsl(${h % 360} 70% 72%)`
+}
+
+const repoColor = (name) => repoColors.get(name) || hashColor(name)
+const repoStyle = (job) => job.repo ? ` style="--repo: ${esc(repoColor(job.repo))}"` : ''
+const repoTag = (job) => job.repo ? `<span class="repo"${repoStyle(job)}>${esc(job.repo)}</span>` : ''
+
 const $ = (id) => document.getElementById(id)
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
@@ -388,14 +423,14 @@ function card(job, rounds) {
     : job.stage === 'rejected' ? '<span class="flag wait">rejected</span>' : ''
   const risk = job.intake?.risk
   const meta = [
-    job.repo ? `<span class="repo">${esc(job.repo)}</span>` : '',
+    repoTag(job),
     risk ? `<span class="risk-${esc(risk)}">${esc(risk)}</span>` : '',
     `<span>$${Number(job.cost_usd).toFixed(2)}</span>`,
     `<span>${elapsed(job)}</span>`,
   ].join('')
   return `
-    <article class="card ${live ? 'live' : ''} ${human ? 'human' : ''} ${done ? 'done' : ''} ${job.stage}"
-             data-job="${esc(job.id)}" tabindex="0">
+    <article class="card ${live ? 'live' : ''} ${human ? 'human' : ''} ${done ? 'done' : ''} ${job.repo ? 'has-repo' : ''} ${job.stage}"
+             data-job="${esc(job.id)}" tabindex="0"${repoStyle(job)}>
       <div class="card-top">
         ${live ? '<span class="pulse" aria-label="running"></span>' : ''}
         <span class="num">${esc(num)} · ${esc(slug.join('-'))}</span>
@@ -444,7 +479,7 @@ async function render() {
 async function poll() {
   const status = $('status')
   try {
-    jobs = await loadJobs()
+    ;[jobs] = await Promise.all([loadJobs(), loadRepoColors()])
     await render()
     if (openJobId) await refreshDrawer()
     status.className = 'status'
@@ -529,7 +564,8 @@ const firstLines = new Map()
 async function refreshDrawer() {
   const job = jobs.find((j) => j.id === openJobId)
   if (!job) return
-  $('d-num').textContent = `${job.id} · ${job.stage}${job.round ? ` · round ${job.round}` : ''} · $${Number(job.cost_usd).toFixed(2)} · ${elapsed(job)}`
+  $('d-num').innerHTML = (job.repo ? `${repoTag(job)} · ` : '')
+    + esc(`${job.id} · ${job.stage}${job.round ? ` · round ${job.round}` : ''} · $${Number(job.cost_usd).toFixed(2)} · ${elapsed(job)}`)
   $('d-title').textContent = job.title
   $('d-links').innerHTML = links(job)
 
