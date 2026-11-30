@@ -117,6 +117,37 @@ why = (f.dir(j17) / "decision.md").read_text()
 check("merge fails without a git identity: says so, doesn't claim a conflict", f.state(j17)["stage"] == "needs-human"
       and "git couldn't merge main into the branch" in why and "conflict" not in why.lower()
       and "tell me who you are" in why.lower(), why)
+
+# A worktree that can't be removed when the job finishes (on Windows, a build server or editor still
+# using the folder; here, `git worktree lock`) must not undo the move: it used to fail the merged move
+# after the ticket was told, so every queue run posted "merged" again and the queue itself failed.
+I["PROJ-18"] = {"summary": "Stuck folder", "labels": ["factory"], "status": "Sprint Ready", "description": desc, "comments": []}
+j18 = f.to_handoff_ready("PROJ-18", "Stuck folder", "stuck.txt")
+f.job("merge", j18)
+f.team_merge(f.state(j18)["branch"], "no-ff")
+wt18, br18 = f.state(j18)["worktree"], f.state(j18)["branch"]
+f.git("worktree", "lock", wt18, "--reason", "a build server is still running in it")
+merged_notes = lambda: sum("Factory: merged" in adf_text(c["body"]) for c in I["PROJ-18"]["comments"])
+r1, r2 = f.job("queue", ok=False), f.job("queue", ok=False)
+check("worktree that won't go: job merged anyway, one merged comment, queue still works, one warning",
+      r1.returncode == 0 and r2.returncode == 0 and f.state(j18)["stage"] == "merged" and merged_notes() == 1
+      and I["PROJ-18"]["status"] == "QA Ready" and "couldn't remove its worktree" in r1.stderr
+      and "couldn't remove" not in r2.stderr and f.state(j18).get("worktree_left") is True,
+      (r1.returncode, r1.stderr, r2.stderr, merged_notes(), f.state(j18)))
+f.git("worktree", "unlock", wt18)
+f.job("queue")
+check("once it's free, the next queue removes the worktree and branch, and clears the mark",
+      not Path(wt18).exists() and not f.git("branch", "--list", br18).strip() and "worktree_left" not in f.state(j18)
+      and merged_notes() == 1, (Path(wt18).exists(), f.git("branch", "--list", br18), f.state(j18)))
+# A job that never got a worktree leaves any branch by its name alone when it finishes.
+I["PROJ-19"] = {"summary": "Never started", "labels": ["factory"], "status": "Sprint Ready", "description": desc, "comments": []}
+j19 = f.job("create", "PROJ-19").stdout.strip()
+f.git("branch", f.state(j19)["branch"])  # someone's own branch that happens to have the name
+(f.dir(j19) / "intake.md").write_text("DECISION: REJECT\nRISK: low\nSURFACES: none\nRESCOPED: no\n\n## Summary\n- no\n")
+f.job("advance", j19, "rejected")
+check("rejected at intake: a branch with the job's name is left alone",
+      f.state(j19)["stage"] == "rejected" and f.git("branch", "--list", f.state(j19)["branch"]).strip(),
+      f.git("branch", "--list", f.state(j19)["branch"]))
 srv.shutdown()
 
 # ================= github mode + GitHub Issues (unchanged behaviour) =================

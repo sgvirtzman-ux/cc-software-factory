@@ -985,6 +985,38 @@ def advance(job, stage, force=False):
     return finish(job, stage)
 
 
+def remove_worktree(job, quiet=False):
+    """Remove a finished job's worktree and local branch, best effort.
+
+    It never fails the move. By the time a job finishes, the tracker has been
+    told (merged, rejected, delivered); failing here would leave the job
+    unsaved in its old stage, and the next run would tell the tracker again.
+    On Windows a folder can't be deleted while a process still runs in it or
+    holds a file open in it: a build server a check started, an editor, a
+    terminal. So a worktree that won't go is marked `worktree_left`, and `job
+    queue` tries again each run until it's gone.
+    """
+    repo = repo_of(job)
+    if not (job.get("worktree") and repo):
+        return
+    if Path(job["worktree"]).exists():
+        res = run(["git", "worktree", "remove", "--force", job["worktree"]], cwd=repo.path, check=False)
+        if res.returncode != 0:
+            job["worktree_left"] = True
+            if not quiet:
+                print(f"job: warning: {job['id']}: couldn't remove its worktree {job['worktree']} "
+                      f"({(res.stderr or res.stdout).strip()}). The job is {job['stage']} all the same. Something "
+                      "may still be using the folder (a build server, an editor, a terminal); `job queue` tries "
+                      "again on each run.", file=sys.stderr)
+            return
+    elif job.get("worktree_left"):
+        run(["git", "worktree", "prune"], cwd=repo.path, check=False)  # deleted by hand since: drop git's record
+    else:
+        return  # never made (the job stopped before intake accepted it): leave any branch by that name alone
+    run(["git", "branch", "-D", job["branch"]], cwd=repo.path, check=False)
+    job.pop("worktree_left", None)
+
+
 def finish(job, stage):
     """The end of every move: escalation, worktree cleanup, and the new stage."""
     if stage == "needs-human":
@@ -997,11 +1029,10 @@ def finish(job, stage):
             tracker().comment(job["issue"], body)
         tracker().add_label(job["issue"], LABELS["needs_human"])
 
-    if stage in TERMINAL and job.get("worktree") and Path(job["worktree"]).exists():
-        run(["git", "worktree", "remove", "--force", job["worktree"]], cwd=repo_of(job).path)
-        run(["git", "branch", "-D", job["branch"]], cwd=repo_of(job).path, check=False)
-
     job["stage"] = stage
+    if stage in TERMINAL:
+        remove_worktree(job)
+
     job["ended"] = now() if stage in TERMINAL | WAITING else None
     return job
 
@@ -1095,7 +1126,13 @@ def cmd_create(arg):
 def cmd_queue():
     """Rows in the order to start them. `resume` and `new` rows fit in the
     concurrency slots; the rest show as `hold` until a running job finishes."""
-    jobs = {j["issue"]: j for j in all_jobs()}  # the latest job per issue
+    everything = all_jobs()
+    jobs = {j["issue"]: j for j in everything}  # the latest job per issue
+    # Finished jobs whose worktree couldn't be removed then: try again, quietly.
+    for j in everything:
+        if j.get("worktree_left") and j["stage"] in TERMINAL:
+            remove_worktree(j, quiet=True)
+            save(j)
     # A job is done once its work is merged: its PR on GitHub, or its branch on
     # the base branch in git mode.
     for j in jobs.values():
