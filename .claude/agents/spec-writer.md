@@ -95,6 +95,12 @@ The approver escalates to a human when one of these is a product decision.
   Assumptions.
 - Prefer the smallest change that fully meets the scope. Don't add options,
   fallbacks or "nice to have" extras.
+- When `issue.md`'s factory notes say the ticket was reopened, the spec is for
+  the fix intake scoped, on top of the earlier work already on the base
+  branch: say in Context what the reopen found and where the earlier code is,
+  write criteria for what was wrong, and add one that what already worked
+  still does (the earlier job's `spec.md` criteria, or the ticket's, that the
+  comments don't call failing).
 - Reuse what exists. If the repo already has a pattern for this (a component, a
   helper, a doc convention), name it in Context and require it.
 - Include the doc updates the change needs (AGENTS.md and any docs it lists) as
