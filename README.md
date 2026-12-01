@@ -5,8 +5,6 @@
 
 # Software Factory for Claude Code
 
-This factory implementation is based on zazencodes' V2 factory at https://github.com/zazencodes/zazencodes-season-3/tree/main/src/software-factory-claude-code-v2.
-
 A software factory that works through your issues, in GitHub Issues or Jira
 Cloud, on code hosted anywhere git runs. Label an issue `factory`, run
 `/factory run`, and agents decide whether it's worth building, write a spec,
@@ -253,7 +251,7 @@ the matching name to the script's `ValidateSet`.
 
 ## Dashboard
 
-The board is called Opal. `/factory run` starts it for you and prints the address, normally
+`/factory run` starts it for you and prints the address, normally
 <http://127.0.0.1:8000/dashboard.html>. To start it yourself:
 
 ```bash
