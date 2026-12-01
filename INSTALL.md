@@ -48,7 +48,8 @@ Stop and tell the user if any of these fail:
 - Its default branch exists on `origin` (`git ls-remote --heads origin <branch>`).
 - With GitHub PRs or GitHub Issues: `gh auth status` shows a user who can push
   to the repo and manage its labels. In git mode with Jira, `gh` isn't needed.
-- `claude --version` is 2.1.257 or later (the intake agent runs on Fable).
+- `claude --version` is 2.1.257 or later (intake runs on Fable as shipped,
+  `models.intake` in `factory/config.json`).
 - Python 3.10 or later is on PATH as `python3`, `python` or `py` (Windows
   usually has only the last two). The scripts use only the standard library
   and find whichever works themselves, so don't add a `python3` alias or shim.
@@ -458,8 +459,11 @@ the team.
    without an error. On Windows this also proves the scripts start without a
    `python3` on PATH.
 3. Each file in `.claude/agents/` has only these frontmatter keys: `name`,
-   `description`, `tools`, `model`, and `hooks` on the builder. Claude Code
-   ignores unknown keys without a warning, so a typo silently changes behaviour.
+   `description`, `tools`, and `hooks` on the builder. Claude Code ignores
+   unknown keys without a warning, so a typo silently changes behaviour. No
+   agent names a `model`: `factory/config.json` sets them all (`models`,
+   `routing`, `surface_reviewers`), and `factory/bin/job check-tracker` (step
+   3.2) lists them.
 4. `python3 -m json.tool factory/config.json` succeeds.
 5. `git check-ignore factory/jobs/x .worktrees/x` prints both paths, and
    `git status --porcelain --untracked-files=all` lists every file from step 1
@@ -497,7 +501,9 @@ Then tell the user, in a few lines:
   usual; the next `/factory run` sees the merge and finishes the job. PR review
   comments go back to the factory with `/factory <anything>`. For a squash
   merge, tell the factory it's merged.
-- Intake runs on Fable, once per issue. Depending on their plan, Fable can
+- Every agent's model is in `factory/config.json` (`models`, `routing`,
+  `surface_reviewers`); changing one is a one-line edit there. Intake runs
+  once per issue, on Fable as shipped. Depending on their plan, Fable can
   bill to usage credits rather than the plan's included usage.
 - To start carefully, set `concurrency` to 1 in `factory/config.json` and read
   every PR until they trust it.

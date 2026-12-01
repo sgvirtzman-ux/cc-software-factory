@@ -13,6 +13,12 @@
     "handoff": "factory:ready-for-pr",
     "files_ready": "factory:ready-to-run"
   },
+  "models": {
+    "intake": "fable",
+    "spec-writer": "opus",
+    "builder": "opus",
+    "approver": "opus"
+  },
   "routing": {
     "low":    { "code": "sonnet" },
     "medium": { "code": "sonnet" },

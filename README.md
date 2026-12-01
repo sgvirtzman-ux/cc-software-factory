@@ -43,27 +43,27 @@ need the `agent-browser` CLI to look at them.
 issues labeled `factory`
         │
         ▼
-intake (fable) ── NEEDS-INFO → asks the author on the issue, waits for a reply
-        │         REJECT     → says why on the issue, removes the label
+intake ─── NEEDS-INFO → asks the author on the issue, waits for a reply
+        │  REJECT     → says why on the issue, removes the label
         ▼ ACCEPT, maybe rescoped; rates risk + surfaces
 route (script)    picks reviewers and models from config.json
         ▼
-spec-writer (opus) → spec.md
+spec-writer → spec.md
         ▼
-builder (opus) → commits, pushes (GitHub: the factory opens a draft PR)
+builder → commits, pushes (GitHub: the factory opens a draft PR)
         ▼            ▲
 gate (script) ─FAIL──┤  factory/checks.sh; no reviewer runs on a failing build
         ▼ PASS       │
-reviewers ─CHANGES───┘  code (sonnet | opus), + ux & ui on UI changes, + security
+reviewers ─CHANGES───┘  code, + ux & ui on UI changes, + security
         ▼ all PASS
-approver (opus) ── APPROVE  → sync with main, gate again, then
-                │              GitHub: gh pr merge
-                │              git:    push, hand the branch to your team for a PR;
-                │                      the factory sees the merge in git history
-                │              (Jira: the issue moves to QA Ready, or your status)
-                │              Files (SQL, CSV): on the ticket for your team to run by hand;
-                │                      the factory never runs or merges them
-                └─ ESCALATE → issue labeled factory:needs-human, with the question
+approver ── APPROVE  → sync with main, gate again, then
+         │              GitHub: gh pr merge
+         │              git:    push, hand the branch to your team for a PR;
+         │                      the factory sees the merge in git history
+         │              (Jira: the issue moves to QA Ready, or your status)
+         │              Files (SQL, CSV): on the ticket for your team to run by hand;
+         │                      the factory never runs or merges them
+         └─ ESCALATE → issue labeled factory:needs-human, with the question
 ```
 
 A ticket that QA reopens after a factory job finished it (merged, delivered or
@@ -98,16 +98,16 @@ its author, tell the factory to reject it.
 .claude/
   skills/factory/SKILL.md     the orchestrator: queue, concurrency, the pipeline
   agents/
-    intake.md                 fable    worth building? at what scope? risk + surfaces
-    spec-writer.md            opus     spec.md
-    builder.md                opus     code, commits, the PR, build.md
-    reviewer-code.md          routed   correctness, simplicity, tests
-    reviewer-security.md      opus     only when intake flags `security`
-    reviewer-ux.md            sonnet   only when intake flags `ui`
-    reviewer-ui.md            sonnet   only when intake flags `ui`
-    approver.md               opus     APPROVE or ESCALATE
+    intake.md                 worth building? at what scope? risk + surfaces
+    spec-writer.md            spec.md
+    builder.md                code, commits, the PR, build.md
+    reviewer-code.md          correctness, simplicity, tests
+    reviewer-security.md      only when intake flags `security`
+    reviewer-ux.md            only when intake flags `ui`
+    reviewer-ui.md            only when intake flags `ui`
+    approver.md               APPROVE or ESCALATE
 factory/
-  config.json                 concurrency, rounds, labels, routing, protected paths, prices
+  config.json                 concurrency, rounds, labels, models, routing, protected paths, prices
   checks.sh                   your repo's checks (the installer fills it in)
   bin/job                     the only writer of job.json; refuses illegal moves; merges
   bin/gate                    runs checks.sh in a job's worktree → round-N/checks.md
@@ -129,6 +129,25 @@ DESIGN.md                     how it works and why
 ```
 
 [`DESIGN.md`](DESIGN.md) explains each decision.
+
+## Models
+
+Every agent's model is set in `factory/config.json`, and nowhere else. No
+agent file names one.
+
+- `models`: intake, spec-writer, builder and approver.
+- `routing`: the code reviewer, per risk (`low`, `medium`, `high`), so riskier
+  changes can get a stronger reviewer.
+- `surface_reviewers`: the UX, UI and security reviewers, when intake flags
+  the surface they review.
+
+Use any name Claude Code's Agent tool takes for a model (`opus`, `sonnet`,
+`haiku`, `fable`). `/factory run` passes the configured model on every spawn
+(`factory/bin/job model <job> <agent>` prints it), and refuses to start an
+agent whose model is missing rather than run it on whatever the session runs
+on. `factory/bin/job check-tracker` lists them all, and the dashboard's column
+headers show the fixed-stage ones. To price a model the dashboard doesn't know,
+add its id to `prices_usd_per_mtok`.
 
 ## One repo or a workspace of many
 
@@ -290,8 +309,9 @@ They come from a test run on a small private calculator repo, with
 
 - It opens and merges real PRs and runs on your Claude plan. Start with
   `concurrency: 1` and read every PR until you trust it.
-- Intake runs on Fable once per issue. Depending on your plan, Fable can bill
-  to usage credits rather than your plan's included usage.
+- Intake runs once per issue, on Fable as shipped (`models.intake`). Depending
+  on your plan, Fable can bill to usage credits rather than your plan's
+  included usage.
 - Only issues labeled `factory` run. On GitHub, only people with triage or
   write access can add labels. On Jira, anyone who can edit an issue can, so
   check who has the project's Edit Issues permission before you turn it on.

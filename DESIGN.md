@@ -33,14 +33,14 @@ skim a job on the dashboard and read the detail only where it matters.
 ## Pipeline
 
 ```
-intake (fable)     → ACCEPT (scope possibly changed) | NEEDS-INFO | REJECT, posted as an issue comment
+intake             → ACCEPT (scope possibly changed) | NEEDS-INFO | REJECT, posted as an issue comment
 route (script)     → reviewers + models from risk/surfaces via config.json
 worktree           → the job's branch (factory/<job-id> by default) from origin/main
-spec-writer (opus) → spec.md
+spec-writer        → spec.md
 builder            → commits and pushes; on GitHub the factory opens the draft PR
 gate (script)      → checks.sh; FAIL → builder gets the log, no reviewers spawned
 reviewers (routed) → parallel, WAIT FOR ALL; CHANGES → builder → gate → reviewers (max rounds)
-approver (opus)    → APPROVE: sync origin/main, gate, then gh pr merge (github)
+approver           → APPROVE: sync origin/main, gate, then gh pr merge (github)
                               or push and hand the branch to the team (git)
                      ESCALATE: PR ready, decision as PR comment, label factory:needs-human
 ```
@@ -216,7 +216,8 @@ agents reply with one line and the scripts print one line; the detail lives in
 files the next agent reads. Claude Code allows 20 concurrent subagents per
 session by default, which covers three jobs with four reviewers each.
 
-**Fable at the door, once.** Intake is the only Fable call per job. It decides
+**The strongest model at the door, once.** Intake runs once per job, so it can
+afford the most capable model (`models.intake`, Fable as shipped). It decides
 whether the issue is worth building, rewrites the scope when the issue is too
 big or vague, and asks the author when only they can answer. Its decision goes
 on the issue as a comment; the issue body stays as written. Questions go to
@@ -228,16 +229,22 @@ them up in `config.json`:
 
 | | code review | ux | ui | security |
 |---|---|---|---|---|
-| low | Sonnet | | | |
-| medium | Sonnet | | | |
-| high | Opus | | | |
-| + `ui` surface | | Sonnet | Sonnet | |
-| + `security` surface | | | | Opus |
+| `routing.low` | ✓ | | | |
+| `routing.medium` | ✓ | | | |
+| `routing.high` | ✓ | | | |
+| + `surface_reviewers.ui` | | ✓ | ✓ | |
+| + `surface_reviewers.security` | | | | ✓ |
 
-The builder always runs on Opus.
+Each entry also names the reviewer's model, so code review can get a stronger
+model as risk rises. A low-risk change with no UI runs one code reviewer.
 
-A low-risk change with no UI runs one Sonnet reviewer. Routing is visible in
-one file and changes without touching a prompt.
+**Config picks every model.** No agent's frontmatter names a model.
+`config.json` `models` sets intake's, spec-writer's, builder's and approver's,
+and the routing tables set each reviewer's. The orchestrator passes the one
+`factory/bin/job model` prints on every spawn, and a missing one stops the job
+instead of falling back to whatever the session runs on. Changing a model is
+one line of config, visible in one file, never a prompt edit; the dashboard and
+`check-tracker` read the same file, so nothing else goes stale.
 
 **Scripts decide whether it works.** The gate runs `checks.sh` before any
 reviewer is spawned, and again after syncing with `main` before the merge.

@@ -43,6 +43,8 @@ Usage:
                                  the same, with the ticket's comments since the factory's last one
   job reject <job>               needs-info, needs-human or handoff → rejected, with your reason (stdin)
   job agents <job> <json>        record the routed agent set (called by factory/bin/route)
+  job model <job> <agent>        the model to spawn <agent> on for the job: config.json `models` for
+                                 intake, spec-writer, builder and approver; the routed one for a reviewer
   job sync <job>                 refresh reviews, gate and cost from the job's files
   job summary [<job>...]         table of jobs: issue, stage, PR, cost, time
   job header <job>               the line every agent prompt for the job starts with
@@ -1509,6 +1511,45 @@ def cmd_agents(job, spec):
     save(job)
 
 
+FIXED_AGENTS = ("intake", "spec-writer", "builder", "approver")
+
+
+def configured_models():
+    """config.json `models`: the model each fixed-stage agent runs on. Refuses a missing or empty one."""
+    models = CONFIG.get("models") or {}
+    missing = [a for a in FIXED_AGENTS if not isinstance(models.get(a), str) or not models[a].strip()]
+    if missing:
+        raise Refused(f"config.json `models` needs a model for {', '.join(missing)} "
+                      f"(for example \"models\": {{\"{missing[0]}\": \"opus\"}})")
+    return {a: models[a].strip() for a in FIXED_AGENTS}
+
+
+def routed_models():
+    """Every model config.json `routing` and `surface_reviewers` can give a reviewer. Refuses an empty one."""
+    found = []
+    for table in ("routing", "surface_reviewers"):
+        for key, reviewers in (CONFIG.get(table) or {}).items():
+            for reviewer, model in reviewers.items():
+                if not isinstance(model, str) or not model.strip():
+                    raise Refused(f"config.json `{table}.{key}.{reviewer}` needs a model")
+                found.append(f"{table}.{key}.{reviewer} {model.strip()}")
+    return found
+
+
+def cmd_model(job, agent):
+    """The model to pass when spawning `agent` for `job`. The agents' frontmatter names none."""
+    if agent in FIXED_AGENTS:
+        print(configured_models()[agent])
+        return
+    reviewer = agent.removeprefix("reviewer-")
+    routed = (job["agents"] or {}).get("reviewers") or {}
+    if reviewer not in routed:
+        raise Refused(f"{job['id']}: no model for {agent!r}: it's not one of {', '.join(FIXED_AGENTS)}, and "
+                      + (f"the job's routed reviewers are {', '.join(routed)}" if routed
+                         else f"the job isn't routed yet (factory/bin/route {job['id']})"))
+    print(routed[reviewer])
+
+
 def cmd_header(job):
     """The job's header line. `Job folder: <path>/` ties transcripts to the job for its cost."""
     repo = repo_of(job)
@@ -1538,6 +1579,8 @@ def cmd_new_issue(title, body):
 
 
 def cmd_check_tracker():
+    print("models: " + ", ".join(f"{a} {m}" for a, m in configured_models().items()))
+    print("reviewer models: " + ", ".join(routed_models()))
     for line in tracker().check(LABELS["queue"]):
         print(line)
     bash = shell.find_bash(CONFIG)
@@ -1606,6 +1649,8 @@ def main(argv):
             cmd_reject(resolve(args[0]), sys.stdin.read())
         elif cmd == "agents" and len(args) == 2:
             cmd_agents(sync(resolve(args[0])), args[1])
+        elif cmd == "model" and len(args) == 2:
+            cmd_model(resolve(args[0]), args[1])
         elif cmd == "sync" and len(args) == 1:
             job = sync(resolve(args[0]))
             save(job)
