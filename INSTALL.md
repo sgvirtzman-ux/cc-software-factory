@@ -206,9 +206,9 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
     goes back to `ready_status`. One a person has moved elsewhere stays put.
   - `reopened_status` (optional, often `"Reopened"`): the status QA moves a
     ticket to when its work doesn't pass. Set it and the queue takes labeled
-    tickets in that status too. A ticket whose job finished and that's reopened
-    later gets a new job, linked to the first, that fixes what the comments
-    say is wrong; a reopened ticket the factory never built gets a job told
+    tickets in that status too. A ticket whose job finished (merged,
+    delivered or rejected) and that's reopened later gets a new job, linked to
+    the first, that fixes what the comments say is wrong; a reopened ticket the factory never built gets a job told
     it was built once already. Ask whether the project has such a status,
     and leave it out if not.
 

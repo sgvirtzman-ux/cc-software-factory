@@ -201,10 +201,12 @@ finished:
 A job is finished for this run when it reaches `merged`, `delivered`,
 `rejected`, `needs-info`, `needs-human` or `handoff`.
 
-**Reopened tickets.** A ticket whose job finished (`merged` or `delivered`)
-that is reopened and still labeled `factory` (on Jira, moved to
+**Reopened tickets.** A ticket whose job finished (`merged`, `delivered` or
+`rejected`) that is reopened and labeled `factory` (on Jira, moved to
 `tracker.reopened_status`; on GitHub, the issue reopened) shows in
 `factory/bin/job queue` as `new` again, with a note naming the finished job.
+A rejection pulls the label, so after one it takes both a new reopen and the
+label added again; the label alone shows as `skip`.
 `job create` starts a new job for it on a new branch, linked to the old one
 (`reopen_of` in `job.json`), and the old job stays as the record of what
 shipped. A ticket built outside the factory that comes in reopened starts a
@@ -329,8 +331,9 @@ new feature, ask.
   Jira, a ticket the factory had moved to its in-progress status goes back to
   its ready status; pass on any warning, including one that tickets queued at
   handoff build on the change being rejected. The
-  issue stays open; to bring it back, delete `factory/jobs/<id>` and add the
-  `factory` label again.
+  issue stays open. It comes back as a new job, linked to this one, once it's
+  reopened (see **Reopened tickets**) and labeled `factory` again; to retry it
+  without a reopen, delete `factory/jobs/<id>` and add the label again.
 - **An answer to a `needs-info` question**: post their words on the issue,
   verbatim on stdin, then `factory/bin/job advance <id> intake` and go to
   **intake**:

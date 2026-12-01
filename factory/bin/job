@@ -27,8 +27,8 @@ factory never merges a job that has them: a person has to run them.
 Usage:
   job queue                      what /factory run should do with each labeled issue
   job create <issue>             new job for an open `factory` issue; prints the job id. An issue
-                                 whose job finished (merged or delivered) and that was reopened
-                                 since gets a new job, linked to the old one
+                                 whose job finished (merged, delivered or rejected) and that was
+                                 reopened since gets a new job, linked to the old one
   job advance <job> <stage>      move a job to <stage>, or refuse; in a workspace, intake → spec
                                  also files a ticket for each repo in intake.md's `## Other repos`
   job merge <job>                APPROVE → sync with the base branch, gate, then merge the PR
@@ -116,11 +116,14 @@ TERMINAL = {"merged", "rejected", "delivered"}
 # factory merged it, the team merged a handed-off branch, or a person merged
 # it mid-round.
 WAITING = {"needs-info", "needs-human", "handoff"}
-# A job whose work reached the team. When its ticket is reopened after that,
-# the fix is a new job for the same issue (reopen_of names this one): the old
-# branch is merged and gone, and job.json stays the record of what shipped.
-# Before the work lands, a reopen is feedback on the same job instead.
-FINISHED = {"merged", "delivered"}
+# A job that's done with its ticket: its work reached the team (merged,
+# delivered), or it was rejected. When the ticket is reopened after that, the
+# reopen is a new job for the same issue (reopen_of names this one): the old
+# branch is merged or discarded, and job.json stays the record of what
+# happened. A rejection pulls the queue label, so a ticket that's reopened and
+# labeled again after one is a deliberate second try. Before a job is done, a
+# reopen is feedback on the same job instead.
+FINISHED = TERMINAL
 CONCURRENCY = CONFIG["concurrency"]
 
 
@@ -336,7 +339,23 @@ def reopen_note(job, issue):
     when = "".join([f" on {r['at'][:10]}" if r.get("at") else "", f" by {r['by']}" if r.get("by") else "",
                     f" (it was {r['from']})" if r.get("from") else ""])
     prev = load(job["reopen_of"]) if job.get("reopen_of") else None
-    if prev:
+    if prev and prev["stage"] == "rejected":
+        d = job_dir(prev["id"])
+        why = "rejection.md" if (d / "rejection.md").exists() else "intake.md"
+        found = [f for f in ("intake.md", "spec.md", "build.md") if f != why and (d / f).exists()]
+        note = (f"This ticket was reopened{when}, after the factory's job {prev['id']} on it was rejected; nothing "
+                f"from that job was merged. Its files are in {posix(d)}/: {why} says why it was rejected"
+                + (f", and {', '.join(found)} what it found" if found else "") + ".")
+        if prev.get("reopened"):
+            before = f"job {prev['reopen_of']}" if prev.get("reopen_of") else "people outside the factory"
+            note += (f" Job {prev['id']} was itself for a reopen: the work the ticket describes was built before it, "
+                     f"by {before}, and is probably on the base branch; don't build the ticket again. The comments "
+                     f"since job {prev['id']} should say what is still wrong. Scope this job to that, building on "
+                     "what's there and on what that job found.")
+        else:
+            note += (" The comments since then should say why the ticket is back. Scope this job with that "
+                     "rejection in mind.")
+    elif prev:
         shipped = (f"PR #{prev['pr']}" if prev.get("pr") else f"branch `{prev['branch']}`") \
             if deliverables.has_code(prev) else "files the team ran"
         where = f" in `{prev['repo']}`" if ws().multi and prev.get("repo") else ""
@@ -820,6 +839,15 @@ def advance(job, stage, force=False):
         if host(job):
             host(job).discard(job)
         tracker_step(job, "the issue wasn't moved back to its ready status", tracker().on_rejected)
+        if job.get("reopened"):
+            # Putting a reopened ticket back in its reopened status is a move into it too. Note it, so
+            # labeling the ticket again isn't taken for a new reopen; only someone reopening it later is.
+            try:
+                back = trackers.reopened_after(job, tracker().fetch(job["issue"])["reopened"])
+            except trackers.TrackerError:
+                back = None
+            if back:
+                job["put_back"] = back
 
     elif old == "intake":
         want = {"needs-info": "NEEDS-INFO", "rejected": "REJECT", "spec": "ACCEPT"}[stage]
@@ -1184,7 +1212,8 @@ def cmd_queue():
             other_rows.append(("wait", n, j["id"], j["stage"],
                                f"open a PR from {j['branch']} and merge it, or give feedback"))
         elif j["stage"] == "rejected":
-            other_rows.append(("skip", n, j["id"], j["stage"], f"rejected; delete factory/jobs/{j['id']} to retry"))
+            other_rows.append(("skip", n, j["id"], j["stage"],
+                               f"rejected; to retry, reopen the ticket or delete factory/jobs/{j['id']}"))
         elif j["stage"] in {"merged", "delivered"}:
             other_rows.append(("skip", n, j["id"], j["stage"], j["stage"]))
         else:

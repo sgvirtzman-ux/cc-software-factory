@@ -28,6 +28,9 @@ check("reopened_after: one before it started isn't",
 check("reopened_after: the reopen a job was started for isn't, even in the same second",
       tracker.reopened_after(dict(job, reopened={"at": "2026-11-30T21:00:00.400+0000"}),
                              {"at": "2026-11-30T21:00:00.400+0000"}) is None)
+check("reopened_after: nor is the factory's own move back into Reopened when it rejected the job",
+      tracker.reopened_after(dict(job, put_back={"at": "2026-11-30T22:00:00.000+0000"}),
+                             {"at": "2026-11-30T22:00:00.000+0000"}) is None)
 check("reopened_after: no reopen, or no time, is nothing",
       tracker.reopened_after(job, None) is None and tracker.reopened_after(job, {"at": None}) is None)
 
@@ -183,6 +186,46 @@ r = f.job("queue")
 check("merge noticed after QA reopened: job merged, ticket stays Reopened, reopen is new work",
       f.state(j43)["stage"] == "merged" and I["PROJ-43"]["status"] == "Reopened"
       and f"new\tPROJ-43\t-\t-\treopened after {j43} was merged" in r.stdout, (I["PROJ-43"]["status"], r.stdout))
+
+# After a rejected job. PROJ-40's reopen job was rejected ("the team will take it"), which pulled the
+# label and put the ticket back in Reopened. Labeling it again doesn't restart that same reopen...
+I["PROJ-40"]["labels"].append("factory")
+r = f.job("queue")
+check("rejected, relabeled, not reopened again: skipped, and the note says how to retry",
+      f"skip\tPROJ-40\t{j40}\trejected\trejected; to retry, reopen the ticket or delete factory/jobs/{j40}" in r.stdout,
+      r.stdout)
+r = f.job("create", "PROJ-40", ok=False)
+check("...and create refuses it", r.returncode != 0 and "only once the ticket is reopened" in r.stderr, r.stderr)
+# ...but QA retesting and reopening it again does.
+fj.move("PROJ-40", "QA Ready")
+comment("PROJ-40", QA, "Retested AC8 with a released order: the item is still left Pending.")
+fj.move("PROJ-40", "Reopened", who=QA)
+r = f.job("queue")
+check("reopened after the rejection: new again, naming the rejected job",
+      f"new\tPROJ-40\t-\t-\treopened after {j40} was rejected: Apply partial payments once" in r.stdout, r.stdout)
+j40b = f.job("create", "PROJ-40").stdout.strip()
+s, md = f.state(j40b), (f.dir(j40b) / "issue.md").read_text()
+check("the new job links the rejected one and records the new reopen",
+      s["reopen_of"] == j40 and s["reopened"]["by"] == "Dee Bea" and s["reopened"]["from"] == "QA Ready", s)
+check("issue.md: rejected, nothing merged, where its findings are, and the work before it came from outside",
+      f"after the factory's job {j40} on it was rejected; nothing from that job was merged" in md
+      and "rejection.md says why it was rejected, and intake.md, spec.md, build.md what it found" in md
+      and f"Job {j40} was itself for a reopen" in md and "by people outside the factory" in md
+      and "still left Pending" in md, md)
+# A ticket that was never built: rejected at intake, later closed and reopened, and labeled again.
+ticket("PROJ-45", "Not this quarter")
+j45 = f.job("create", "PROJ-45").stdout.strip()
+(f.dir(j45) / "intake.md").write_text("DECISION: REJECT\nRISK: low\nSURFACES: none\nRESCOPED: no\n\n## Summary\n- later\n\n## Why\nNot now.\n")
+f.job("advance", j45, "rejected")
+check("intake REJECT pulls the label", "factory" not in I["PROJ-45"]["labels"], I["PROJ-45"]["labels"])
+fj.move("PROJ-45", "Done")
+fj.move("PROJ-45", "Reopened", who=fj.REPORTER)
+I["PROJ-45"]["labels"].append("factory")
+j45b = f.job("create", "PROJ-45").stdout.strip()
+md = (f.dir(j45b) / "issue.md").read_text()
+check("never built, rejected at intake, reopened: a new job told intake.md says why, not that work exists",
+      f.state(j45b)["reopen_of"] == j45 and "intake.md says why it was rejected." in md
+      and "Scope this job with that rejection in mind" in md and "itself for a reopen" not in md, md)
 srv.shutdown()
 
 # ================= GitHub Issues + PRs ==================
