@@ -14,9 +14,9 @@
     "files_ready": "factory:ready-to-run"
   },
   "routing": {
-    "low":    { "code": "haiku" },
+    "low":    { "code": "sonnet" },
     "medium": { "code": "sonnet" },
-    "high":   { "code": "sonnet" }
+    "high":   { "code": "opus" }
   },
   "surface_reviewers": {
     "ui": { "ux": "sonnet", "ui": "sonnet" },

@@ -54,7 +54,7 @@ builder (opus) → commits, pushes (GitHub: the factory opens a draft PR)
         ▼            ▲
 gate (script) ─FAIL──┤  factory/checks.sh; no reviewer runs on a failing build
         ▼ PASS       │
-reviewers ─CHANGES───┘  code (haiku | sonnet), + ux & ui on UI changes, + security
+reviewers ─CHANGES───┘  code (sonnet | opus), + ux & ui on UI changes, + security
         ▼ all PASS
 approver (opus) ── APPROVE  → sync with main, gate again, then
                 │              GitHub: gh pr merge

@@ -228,15 +228,15 @@ them up in `config.json`:
 
 | | code review | ux | ui | security |
 |---|---|---|---|---|
-| low | Haiku | | | |
+| low | Sonnet | | | |
 | medium | Sonnet | | | |
-| high | Sonnet | | | |
+| high | Opus | | | |
 | + `ui` surface | | Sonnet | Sonnet | |
 | + `security` surface | | | | Opus |
 
 The builder always runs on Opus.
 
-A low-risk change with no UI runs one Haiku reviewer. Routing is visible in
+A low-risk change with no UI runs one Sonnet reviewer. Routing is visible in
 one file and changes without touching a prompt.
 
 **Scripts decide whether it works.** The gate runs `checks.sh` before any
