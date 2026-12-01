@@ -1,0 +1,16 @@
+﻿{
+    "user":  "StrictReadOnlyUser",
+    "password":  "XXXXXX",
+    "encrypt":  true,
+    "trustServerCertificate":  false,
+    "databases":  {
+                      "orders":  {
+                                     "server":  "production.database.windows.net",
+                                     "database":  OrdersDb"
+                                 },
+                      "products":  {
+                                       "server":  "production.database.windows.net",
+                                       "database":  "ProductsDb"
+                                   }
+                  }
+}
