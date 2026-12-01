@@ -458,8 +458,10 @@ the team.
    without an error. On Windows this also proves the scripts start without a
    `python3` on PATH.
 3. Each file in `.claude/agents/` has only these frontmatter keys: `name`,
-   `description`, `tools`, `model`, and `hooks` on the builder. Claude Code
-   ignores unknown keys without a warning, so a typo silently changes behaviour.
+   `description`, `tools`, `model`, and `hooks` on the builder. The reviewers
+   have no `model`: `routing` and `surface_reviewers` in `factory/config.json`
+   set theirs. Claude Code ignores unknown keys without a warning, so a typo
+   silently changes behaviour.
 4. `python3 -m json.tool factory/config.json` succeeds.
 5. `git check-ignore factory/jobs/x .worktrees/x` prints both paths, and
    `git status --porcelain --untracked-files=all` lists every file from step 1

@@ -237,7 +237,8 @@ them up in `config.json`:
 The builder always runs on Opus.
 
 A low-risk change with no UI runs one Sonnet reviewer. Routing is visible in
-one file and changes without touching a prompt.
+one file and changes without touching a prompt: the reviewers' frontmatter
+names no model, so config can't be contradicted by a stale default.
 
 **Scripts decide whether it works.** The gate runs `checks.sh` before any
 reviewer is spawned, and again after syncing with `main` before the merge.
