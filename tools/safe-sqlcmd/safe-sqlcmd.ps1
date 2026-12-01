@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Runs a .sql file against one or more without ever printing the credentials.
+    Runs a .sql file against one SQL Server database without ever printing the credentials.
 
 .DESCRIPTION
     Reads env-config.<Environment>.json (outside any git repo),

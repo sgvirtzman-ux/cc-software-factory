@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/opal-logo-on-dark.svg">
+  <img src="docs/assets/opal-logo-on-light.svg" alt="Opal" height="64">
+</picture>
+
 # Software Factory for Claude Code
 
 This factory implementation is based on zazencodes' V2 factory at https://github.com/zazencodes/zazencodes-season-3/tree/main/src/software-factory-claude-code-v2.
@@ -116,6 +121,7 @@ factory/
   dashboard.html              Opal, the board
   assets/                     Opal's mark and wordmark (SVG), favicon and bundled Inter font
 tools/safe-sqlcmd/            read-only SQL Server query helper that never prints credentials
+docs/assets/                  Opal logo lockups for this README (light and dark themes)
 examples/jobs/                finished jobs from a real run
 tests/                        end-to-end suites against fake Jira, gh and git hosts (python3 tests/run_all.py)
 INSTALL.md                    instructions for the installing agent
@@ -226,12 +232,22 @@ server, user or password ever landing in the transcript:
 - It exits non-zero on any SQL error, times out after 15 minutes
   (`-QueryTimeoutSeconds`), and strips `sqlcmd`'s dashed header line.
 
-To use it, name it in `AGENTS.md` as the read-only tool for those databases,
-and add an `ask` rule for the environments that need approval, so Claude Code
-prompts before every call (`Bash(<the exact command, through -Environment prod>:*)`;
-see `INSTALL.md`). It needs PowerShell and `sqlcmd` on the machine that runs the agents. To add
-an environment or database, add a config file or a `databases` entry and the
-matching value to the script's `ValidateSet`.
+The installer offers it when agents need to read SQL Server, copies the
+script, sets its environments and databases, puts placeholder configs in the
+config folder for you to add the password to, and names it in `AGENTS.md`
+with one exact command form. Every environment that needs approval gets an
+`ask` rule on that form in `.claude/settings.json`, so Claude Code prompts
+before each call, even one an agent makes against its instructions:
+
+```json
+{ "permissions": { "ask": [
+  "Bash(powershell -NoProfile -ExecutionPolicy Bypass -File tools/safe-sqlcmd/safe-sqlcmd.ps1 -Environment prod:*)"
+] } }
+```
+
+It needs PowerShell and `sqlcmd` on the machine that runs the agents. To add
+an environment or database later, add a config file or a `databases` entry and
+the matching name to the script's `ValidateSet`.
 
 ## Dashboard
 
