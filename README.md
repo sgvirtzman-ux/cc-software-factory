@@ -249,7 +249,7 @@ the matching name to the script's `ValidateSet`.
 
 ## Dashboard
 
-The board is called Opal. `/factory run` starts it for you and prints the address, normally
+`/factory run` starts it for you and prints the address, normally
 <http://127.0.0.1:8000/dashboard.html>. To start it yourself:
 
 ```bash
