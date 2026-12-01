@@ -35,6 +35,13 @@
     --human: var(--opal-magenta);
     --merged: var(--opal-purple);
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+    /* Header logo. The gem and the wordmark are separate images, so their sizes and the
+       space between them can be tuned here. Opal's own lockup sets the wordmark at 64%
+       of the gem's height, about 6px apart at this size. */
+    --logo-height: 32px;
+    --logo-gap: 12px;
+    --wordmark-height: calc(var(--logo-height) * .64);
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
@@ -58,7 +65,9 @@
     background: linear-gradient(90deg, var(--opal-cyan), var(--opal-blue), var(--opal-purple), var(--opal-magenta));
   }
   h1 { margin: 0; display: flex; align-items: center; gap: 14px; font-size: 13px; font-weight: 500; }
-  h1 img { display: block; height: 32px; width: auto; }
+  h1 .logo { display: flex; align-items: center; gap: var(--logo-gap); }
+  h1 .mark { display: block; height: var(--logo-height); width: auto; }
+  h1 .wordmark { display: block; height: var(--wordmark-height); width: auto; }
   h1 .tagline { color: var(--muted); padding-left: 14px; border-left: 1px solid var(--line); letter-spacing: .01em; }
   .status { font-family: var(--mono); font-size: 12px; color: var(--muted); }
   .status .dot {
@@ -291,8 +300,10 @@
 <body>
 <header>
   <h1>
-    <img src="assets/opal-logo-h32.png" srcset="assets/opal-logo-h64.png 2x, assets/opal-logo-h96.png 3x"
-         alt="Opal" height="32">
+    <span class="logo">
+      <img class="mark" src="assets/opal-mark.svg" alt="">
+      <img class="wordmark" src="assets/opal-wordmark.svg" alt="Opal">
+    </span>
     <span class="tagline">software factory</span>
   </h1>
   <div class="status" id="status">connecting…</div>
