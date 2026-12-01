@@ -84,6 +84,16 @@ Warn the user, but carry on, if this one fails:
   anything visual, so a project with a UI needs it installed before its first
   `ui` job. A project with no pages can skip it.
 
+Ask the user whether agents will need to read SQL Server databases (to check
+data a ticket is about, or to write scripts against the real schema). If so,
+offer `safe-sqlcmd`, a read-only query helper that keeps credentials out of
+the transcript (see **safe-sqlcmd** in step 2), and warn, but carry on, if
+either of these fails:
+
+- `sqlcmd -?` works (the Microsoft ODBC or Go `sqlcmd`).
+- `powershell -NoProfile -Command '$PSVersionTable.PSVersion'` works (or
+  `pwsh` instead, for PowerShell 7). Use whichever works in step 2.
+
 ## 1. Copy
 
 Copy these files to the same paths in the project, unchanged:
@@ -124,6 +134,15 @@ for f in <the paths above>; do
 done
 chmod +x factory/checks.sh factory/bin/job factory/bin/gate factory/bin/route factory/bin/dashboard
 ```
+
+If the user wants `safe-sqlcmd`, also copy this one to the same path:
+
+```
+tools/safe-sqlcmd/safe-sqlcmd.ps1
+```
+
+Never copy `tools/safe-sqlcmd/env-config.*.json` into the project: they hold
+connection settings and a password, and live outside every repo (step 2).
 
 Don't copy `README.md`, `DESIGN.md`, `INSTALL.md`, `LICENSE`, `examples/`,
 `tests/` or `docs/`. They describe the reference, not the user's project.
@@ -309,6 +328,38 @@ replies:
 - `intake.md`: one line under **Decide** saying what the project is for, so
   intake can tell what belongs.
 
+**safe-sqlcmd** (only if the user wants it). `tools/safe-sqlcmd/safe-sqlcmd.ps1`
+runs one `.sql` file against one database and writes pipe-delimited output
+to a file. It reads the connection from `env-config.<environment>.json` in
+`%USERPROFILE%\.nna` (or `-ConfigDir`; pass it on macOS and Linux, where
+`USERPROFILE` isn't set), hands the password to `sqlcmd` only through
+`SQLCMDPASSWORD` for that one process, and prints just
+`env=<environment> db=<database>` and a row count.
+
+- Ask which environments agents may query (`dev`, `test`, `prod`, ...) and
+  which databases (`orders`, `products`, ...), then set the two
+  `ValidateSet`s at the top of the script to exactly those names. Nothing
+  else in the script changes.
+- For each environment, create `env-config.<environment>.json` in the config
+  folder from the reference's template
+  (`tools/safe-sqlcmd/env-config.dev.json`), unless the file already exists:
+  never overwrite or read one that does, since it may hold a real password.
+  Fill in `user` and each database's `server` and `database` from the user's
+  answers, and leave `password` as the `XXXXX` placeholder. Tell the user to
+  put the password in themselves, in that file only; never ask them to paste
+  it into the chat. Use a login that can only read (`db_datareader`, no
+  write grants), so a query an agent gets wrong still can't change data.
+- Pick one exact command form for agents and write it into `AGENTS.md`, so
+  the `ask` rule below matches every call:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File tools/safe-sqlcmd/safe-sqlcmd.ps1 -Environment <env> -Target <db> -SqlFile <file> -OutFile <file>`
+  (`pwsh` instead of `powershell` if that's what works). Tell agents to put
+  the query in a file under the job's folder, read the output file
+  afterwards, and quote the query and what it returned in their report.
+- For each environment that needs approval, add an `ask` rule with that
+  prefix to `.claude/settings.json`, for example
+  `Bash(powershell -NoProfile -ExecutionPolicy Bypass -File tools/safe-sqlcmd/safe-sqlcmd.ps1 -Environment prod:*)`.
+  Open environments get no rule.
+
 **`AGENTS.md`** (or `CLAUDE.md`, whichever the project uses; create `AGENTS.md`
 if neither exists). Every agent reads it. Make sure it says:
 
@@ -327,7 +378,9 @@ if neither exists). Every agent reads it. Make sure it says:
   against its instructions: `{"permissions": {"ask": ["Bash(<the tool's
   command>:*)"]}}`. When the command names its environment, match only the
   environments that need approval, so open ones don't prompt. Ask the user
-  which tools those are; don't guess.
+  which tools those are; don't guess. With `safe-sqlcmd`, name it here as the
+  tool for those databases, with its exact command form and the environments
+  and targets it accepts.
 
 Then add a short section:
 
@@ -411,6 +464,13 @@ the team.
 5. `git check-ignore factory/jobs/x .worktrees/x` prints both paths, and
    `git status --porcelain --untracked-files=all` lists every file from step 1
    (the skill, the agents and `factory/`) as committable.
+6. With `safe-sqlcmd`: each `env-config.<environment>.json` parses, checked
+   without printing it (the files may start with a byte-order mark):
+   `python3 -c "import json,sys; json.load(open(sys.argv[1], encoding='utf-8-sig'))" <file>`.
+   No `env-config.*.json` shows up in `git status`. Once the user has filled in
+   a password for an open environment, and agrees, run `SELECT 1 AS ok` through
+   the exact command form against it and check the output file holds `ok` and
+   `1`. Don't run anything against an environment that needs approval.
 
 ## 4. Hand over
 
@@ -441,6 +501,9 @@ Then tell the user, in a few lines:
   bill to usage credits rather than the plan's included usage.
 - To start carefully, set `concurrency` to 1 in `factory/config.json` and read
   every PR until they trust it.
+- With `safe-sqlcmd`: which environments agents query without asking, that
+  every other one prompts them first, and which config files still hold the
+  `XXXXX` placeholder password they need to fill in.
 
 ## Workspace install
 
@@ -498,6 +561,10 @@ branches or touch uncommitted work in any clone.
   extra. Don't use per-repo queue labels: one factory takes every `factory`
   issue and places it.
 - **Jira credentials** go in the workspace's `.claude/settings.local.json`.
+- **safe-sqlcmd** goes in the workspace's `tools/safe-sqlcmd/`. Agents run
+  from a worktree in `.worktrees/<repo>/<job-number>`, where the relative path
+  doesn't reach it, so use the script's absolute path in the command form,
+  `AGENTS.md` and the `ask` rules.
 - **`AGENTS.md`.** Don't edit the repos' own files. Create `AGENTS.md` in the
   workspace folder instead. List each configured repo with its
   description, then, for any repo whose own `AGENTS.md` or `CLAUDE.md` doesn't

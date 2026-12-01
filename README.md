@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/opal-logo-on-dark.svg">
+  <img src="docs/assets/opal-logo-on-light.svg" alt="Opal" height="64">
+</picture>
+
 # Software Factory for Claude Code
 
 This factory implementation is based on zazencodes' V2 factory at https://github.com/zazencodes/zazencodes-season-3/tree/main/src/software-factory-claude-code-v2.
@@ -61,11 +66,15 @@ approver (opus) ── APPROVE  → sync with main, gate again, then
                 └─ ESCALATE → issue labeled factory:needs-human, with the question
 ```
 
-A ticket that QA reopens after its work merged comes back through the
-factory as a new job, linked to the first: intake reads the comments that
-explain the reopen and scopes the job to what's still wrong. A reopened ticket
-the factory never worked on stays with its owner: labeled `factory`, it gets a
-new ticket, linked to it, that the factory works from instead.
+A ticket that QA reopens after a factory job finished it (merged, delivered or
+rejected) comes back through the factory as a new job, linked to the first:
+intake reads the comments that explain the reopen and scopes the job to what's
+still wrong. A rejection pulls the `factory` label, so reopening a rejected
+ticket and labeling it again is a deliberate second try, and intake builds on
+the rejected job's findings instead of redoing them; labeling it again without
+a reopen doesn't restart it. A reopened ticket the factory never worked on
+stays with its owner: labeled `factory`, it gets a new ticket, linked to it,
+that the factory works from instead.
 
 One Claude Code session orchestrates every job, `concurrency` at a time
 (default 3). Each job gets its own git worktree and branch. All state lives in
@@ -109,8 +118,10 @@ factory/
   lib/workspace.py            one repo, or a workspace of several: where each job builds
   lib/shell.py                which bash runs the checks (Git Bash on Windows, never WSL)
   lib/deliverables.py         files a job hands over instead of code: SQL scripts, data
-  dashboard.html              the board
-  assets/                     the dashboard's Opal mark, wordmark, favicon and Inter font
+  dashboard.html              Opal, the board
+  assets/                     Opal's mark and wordmark (SVG), favicon and bundled Inter font
+tools/safe-sqlcmd/            read-only SQL Server query helper that never prints credentials
+docs/assets/                  Opal logo lockups for this README (light and dark themes)
 examples/jobs/                finished jobs from a real run
 tests/                        end-to-end suites against fake Jira, gh and git hosts (python3 tests/run_all.py)
 INSTALL.md                    instructions for the installing agent
@@ -195,9 +206,52 @@ pushes and syncing with `main` are plain git in both modes.
   Jira integration for your code host can link them. Issue ids look like `PROJ-12` everywhere:
   `/factory run PROJ-12`.
 
+## Reading live data: safe-sqlcmd
+
+`tools/safe-sqlcmd/safe-sqlcmd.ps1` is a PowerShell wrapper around `sqlcmd`
+for the read-only queries agents run once you approve them (or without asking,
+in environments `AGENTS.md` lists as open). It runs a `.sql` file against one
+named database and writes pipe-delimited, UTF-8 output to a file, without the
+server, user or password ever landing in the transcript:
+
+```powershell
+.\tools\safe-sqlcmd\safe-sqlcmd.ps1 -Environment prod -Target orders -SqlFile .\q1.sql -OutFile .\q1.txt
+```
+
+- Connection settings live in `env-config.<env>.json`, one per environment,
+  read from `%USERPROFILE%\.nna` by default (`-ConfigDir` to change it), so
+  they sit outside every repo. The two files in `tools/safe-sqlcmd/` are
+  templates: copy them there, fill in the password, and never commit a real one.
+- Each config names a user, a password, `encrypt` and `trustServerCertificate`,
+  and a `server` and `database` for each target (`orders`, `products`). Use a
+  login that can only read.
+- The password reaches `sqlcmd` through `SQLCMDPASSWORD` for that one process
+  and is removed afterwards. The script prints only `env=<env> db=<database>`
+  and a row count, and a missing config lists the environments by file name,
+  never contents.
+- It exits non-zero on any SQL error, times out after 15 minutes
+  (`-QueryTimeoutSeconds`), and strips `sqlcmd`'s dashed header line.
+
+The installer offers it when agents need to read SQL Server, copies the
+script, sets its environments and databases, puts placeholder configs in the
+config folder for you to add the password to, and names it in `AGENTS.md`
+with one exact command form. Every environment that needs approval gets an
+`ask` rule on that form in `.claude/settings.json`, so Claude Code prompts
+before each call, even one an agent makes against its instructions:
+
+```json
+{ "permissions": { "ask": [
+  "Bash(powershell -NoProfile -ExecutionPolicy Bypass -File tools/safe-sqlcmd/safe-sqlcmd.ps1 -Environment prod:*)"
+] } }
+```
+
+It needs PowerShell and `sqlcmd` on the machine that runs the agents. To add
+an environment or database later, add a config file or a `databases` entry and
+the matching name to the script's `ValidateSet`.
+
 ## Dashboard
 
-`/factory run` starts it for you and prints the address, normally
+The board is called Opal. `/factory run` starts it for you and prints the address, normally
 <http://127.0.0.1:8000/dashboard.html>. To start it yourself:
 
 ```bash
