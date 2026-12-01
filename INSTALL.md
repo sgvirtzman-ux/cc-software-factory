@@ -110,6 +110,12 @@ factory/lib/workspace.py
 factory/lib/shell.py
 factory/lib/deliverables.py
 factory/dashboard.html
+factory/assets/favicon.ico
+factory/assets/opal-logo-h32.png
+factory/assets/opal-logo-h64.png
+factory/assets/opal-logo-h96.png
+factory/assets/inter-latin-wght-normal.woff2
+factory/assets/inter-LICENSE.txt
 ```
 
 ```bash
@@ -204,10 +210,21 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
     with the PR link.
   - When you reject a job that waits on you, an issue still in `start_status`
     goes back to `ready_status`. One a person has moved elsewhere stays put.
+  - `reopened_status` (optional, often `"Reopened"`): the status QA moves a
+    ticket to when its work doesn't pass. Set it and the queue takes labeled
+    tickets in that status too. A ticket whose job finished (merged,
+    delivered or rejected) and that's reopened later gets a new job, linked to
+    the first, that fixes what the comments say is wrong. A reopened ticket
+    no factory job worked on stays with its owner: the factory files a new
+    ticket linked to it (walked to `ready_status` like a split ticket, so set
+    `ready_path` if new tickets can't move there directly) and works from that.
+    Ask whether the project has such a status, and leave it out if not.
 
   The factory makes one move at a time, so each move must be allowed directly
   in the workflow: `ready_status` → `start_status` → `merged_status`, and
-  `start_status` → `ready_status` for rejections. `ready_path` only matters in a workspace, for
+  `start_status` → `ready_status` for rejections. With `reopened_status`, also
+  `reopened_status` → `start_status`; a rejected reopen goes back to
+  `reopened_status` if the workflow allows it, and to `ready_status` if not. `ready_path` only matters in a workspace, for
   the tickets the factory files itself; leave it out if new tickets can move
   straight to `ready_status`.
 
@@ -243,10 +260,13 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
   others. The files land on the ticket for everyone who can see it, so a job
   whose data is sensitive belongs in a tracker where that's acceptable.
 - `tracker.trusted_commenters` (optional): accounts whose comments on a ticket
-  the factory takes as feedback with `job feedback <n> --from-issue`, besides
-  the issue's author and the factory's own account: GitHub logins, or Jira
-  account ids or display names. Ask who on the team reviews the factory's
-  work; leave it out to take only the author's and the operator's comments.
+  the factory takes, besides the issue's author and the factory's own
+  account: GitHub logins, or Jira account ids or display names. Their comments
+  reach intake in `issue.md`, count as answers to intake's questions, and are
+  taken as feedback with `job feedback <n> --from-issue`. Ask who on the team
+  reviews or tests the factory's work: QA's comments are usually why a ticket
+  was reopened. Leave it out to take only the author's and the operator's
+  comments.
 - Leave `concurrency`, `max_rounds`, `routing`, `surface_reviewers`,
   `release_splits_at_handoff` and `prices_usd_per_mtok` as they are unless the
   user asks. `release_splits_at_handoff` (workspace, git mode) lists the risk

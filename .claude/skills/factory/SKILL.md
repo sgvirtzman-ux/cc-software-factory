@@ -19,7 +19,8 @@ tell the user; never work around it.
 /factory <anything>   talk to the factory: ask about jobs, give feedback, file a feature
 ```
 
-`<n>` is an issue id: `12` on GitHub, `PROJ-12` on Jira. The code host is
+`<n>` is an issue id: `12` on GitHub, `PROJ-12` on Jira; where an issue has
+had more than one job (it was reopened), it means the latest. The code host is
 `codehost` in `config.json`: `github`, where the factory opens and merges a PR
 per job, or `git`, where it works with plain git on any host (Azure DevOps,
 GitLab, ...), pushes the finished branch and hands it to the team to open the
@@ -200,6 +201,37 @@ finished:
 A job is finished for this run when it reaches `merged`, `delivered`,
 `rejected`, `needs-info`, `needs-human` or `handoff`.
 
+**Reopened tickets.** A ticket whose job finished (`merged`, `delivered` or
+`rejected`) that is reopened and labeled `factory` (on Jira, moved to
+`tracker.reopened_status`; on GitHub, the issue reopened) shows in
+`factory/bin/job queue` as `new` again, with a note naming the finished job.
+A rejection pulls the label, so after one it takes both a new reopen and the
+label added again; the label alone shows as `skip`.
+`job create` starts a new job for it on a new branch, linked to the old one
+(`reopen_of` in `job.json`), and the old job stays as the record of what
+shipped.
+
+The factory takes over a reopened ticket only when one of its own jobs worked
+on it. A reopened ticket no job worked on (built by people, say) stays with
+its owner. Its `new` line says so, and `job create <n>` files a new ticket
+linked to it, with the comments that explain the reopen. It takes the `factory`
+label off the original, comments there, and prints the job id for the new
+ticket (`refiled_from` in `job.json`). Pass on the line it prints about the new
+ticket. A retry reuses the ticket it filed, so it's safe to run again.
+
+Either way `issue.md` tells intake the work was done once and to scope the job
+to what the comments say is still wrong: start it at **intake** like any new
+job. `create` warns when it left out comments because their authors aren't
+trusted (QA, say); pass that on, since adding them to
+`tracker.trusted_commenters` is the user's call.
+
+Before a job's work lands, a reopen isn't a new job but feedback on the same
+one (`job feedback <n> --from-issue`). A `handoff` job whose ticket was
+reopened shows as a `wait` line saying so: the team may have squash-merged its
+PR, which git can't see. Ask the user whether it merged. If it did, run
+`factory/bin/job merged <id>` and the next queue starts the reopen as a new
+job; if not, the reopen is feedback from the ticket.
+
 A person can merge a job's work by hand at any stage. `factory/bin/job queue`
 notices (the PR merged on GitHub; the branch on the base in git mode) and
 moves the job to `merged`; stop any agents still running for it. A squash
@@ -218,8 +250,9 @@ its PR or branch merges.
    the port is taken, tell the user how to change `dashboard_port` and carry
    on: the factory doesn't need the dashboard.
 1. Run `factory/bin/job queue`. Each line is `action  issue  job  stage  note`:
-   `resume` (pick it up from its stage), `new` (no job yet), `hold` (no free
-   slot), `wait` (needs the author or you) or `skip`. The script enforces
+   `resume` (pick it up from its stage), `new` (no job yet, or reopened after
+   its job finished), `hold` (no free slot), `wait` (needs the author or you)
+   or `skip`. The script enforces
    `concurrency`: every job in a running stage holds a slot, and only as many
    `new` and replied `needs-info` lines as there are free slots come out as
    `new` or `resume`; the rest are `hold`. `job create` and the
@@ -227,7 +260,7 @@ its PR or branch merges.
 2. Start every `resume` and `new` line, nothing else. Don't judge issues
    yourself: every new issue goes to intake, which decides whether it gets
    built. For a new issue, `factory/bin/job create <n>` prints the job id;
-   start it at **intake**.
+   start it at **intake**, and pass on any warning it prints.
 3. Each time a job finishes, run `factory/bin/job queue` again and start its
    `resume` lines you aren't already running and its `new` lines.
 4. When nothing is queued or running, print `factory/bin/job summary <ids>`
@@ -265,7 +298,8 @@ new feature, ask.
   what the job is waiting for: the question in `decision.md` for `needs-human`,
   the question in `intake.md` for `needs-info`, a PR to open and merge from
   the job's branch for `handoff`, or files on the ticket to review and run
-  (and close the ticket, or merge the PR for `both`).
+  (and close the ticket, or merge the PR for `both`). A `handoff` line that
+  says the ticket was reopened needs the question in **Reopened tickets**.
 - **Feedback on a `needs-human` or `handoff` job** (including review comments
   from the team's PR): pass their words verbatim on stdin:
 
@@ -306,8 +340,9 @@ new feature, ask.
   Jira, a ticket the factory had moved to its in-progress status goes back to
   its ready status; pass on any warning, including one that tickets queued at
   handoff build on the change being rejected. The
-  issue stays open; to bring it back, delete `factory/jobs/<id>` and add the
-  `factory` label again.
+  issue stays open. It comes back as a new job, linked to this one, once it's
+  reopened (see **Reopened tickets**) and labeled `factory` again; to retry it
+  without a reopen, delete `factory/jobs/<id>` and add the label again.
 - **An answer to a `needs-info` question**: post their words on the issue,
   verbatim on stdin, then `factory/bin/job advance <id> intake` and go to
   **intake**:

@@ -1,5 +1,6 @@
 """Minimal fake of the Jira Cloud REST v3 endpoints factory/lib/tracker.py uses."""
 import base64, json, re, sys, threading
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -39,6 +40,18 @@ TRANSITIONS = {
     "QA Ready": ["UAT Ready", "Reopened", "Done"], "UAT Ready": ["Done", "Reopened"],
     "On Hold": ["Sprint Ready"], "Done": ["Reopened"], "Inactive": [],
 }
+def stamp():
+    """Now, the way Jira writes it: 2026-11-30T21:22:40.984+0000."""
+    t = datetime.now(timezone.utc)
+    return t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}+0000"
+
+def move(key, status, who=None):
+    """A person moves an issue (QA reopening it, say): status and changelog, as Jira records them."""
+    issue = STATE["issues"][key]
+    issue.setdefault("history", []).append({"created": stamp(), "author": who or ME, "items": [
+        {"field": "status", "fieldtype": "jira", "fromString": issue["status"], "toString": status}]})
+    issue["status"] = status
+
 TID = {name: str(100 + 10 * n) for n, name in enumerate(CATEGORY)}
 TID_NAME = {v: k for k, v in TID.items()}
 LOG = []
@@ -60,6 +73,9 @@ def validate_adf(doc):
             assert n["content"] and all(k["type"] == "listItem" for k in n["content"]), "list needs listItems"
         if t == "listItem":
             assert n["content"] and n["content"][0]["type"] == "paragraph"
+        if t == "blockquote":  # Jira refuses a heading or a quote inside a quote
+            assert all(k["type"] in {"paragraph", "bulletList", "orderedList", "codeBlock"} for k in n["content"]), \
+                f"blockquote holds {[k['type'] for k in n['content']]}"
         if t in TEXT_BLOCKS | {"codeBlock"}:
             assert all(k["type"] in {"text", "hardBreak"} for k in n.get("content", [])), f"{t} holds blocks"
         for k in n.get("content", []):
@@ -114,7 +130,8 @@ class H(BaseHTTPRequestHandler):
                 assert "statusCategory != Done" in jql, jql
                 ok = lambda v: CATEGORY[v["status"]] != "done" and v["status"] != "QA Ready"
             keys = [k for k, v in I.items() if "factory" in v["labels"] and ok(v)]
-            return self.send(200, {"issues": [{"key": k, "fields": {"summary": I[k]["summary"]}} for k in keys], "isLast": True})
+            return self.send(200, {"issues": [{"key": k, "fields": {"summary": I[k]["summary"], "status": {"name": I[k]["status"]}}}
+                                              for k in keys], "isLast": True})
         if path == "/rest/api/3/issue" and method == "POST":
             f = body["fields"]; validate_adf(f["description"])
             key = f"{f['project']['key']}-{STATE['next']}"; STATE["next"] += 1
@@ -141,7 +158,7 @@ class H(BaseHTTPRequestHandler):
             name = re.search(rb'name="file"; filename="([^"]+)"', head).group(1).decode()
             I[m.group(1)].setdefault("attachments", []).append({"filename": name, "data": data[:-2]})
             return self.send(200, [{"filename": name}])
-        m = re.match(r"^/rest/api/3/issue/([A-Z]+-\d+)(/comment|/transitions)?$", path)
+        m = re.match(r"^/rest/api/3/issue/([A-Z]+-\d+)(/comment|/transitions|/changelog)?$", path)
         if not m or m.group(1) not in I:
             return self.send(404, {"errorMessages": ["Issue does not exist"]})
         key, sub = m.groups(); issue = I[key]
@@ -163,7 +180,7 @@ class H(BaseHTTPRequestHandler):
             validate_adf(body["body"])
             who = ME if not body.get("_as") else REPORTER
             c = {"id": str(len(issue["comments"]) + 1), "author": who,
-                 "created": f"2026-11-27T00:00:{len(issue['comments']):02d}.000+0000",
+                 "created": stamp(),  # now, as Jira does: the factory compares it with reopen times
                  "body": body["body"], "properties": body.get("properties", [])}
             issue["comments"].append(c)
             return self.send(201, c)
@@ -172,8 +189,14 @@ class H(BaseHTTPRequestHandler):
         if sub == "/transitions" and method == "POST":
             target = {v: k for k, v in TID.items()}[body["transition"]["id"]]
             assert target in TRANSITIONS[issue["status"]], "illegal transition"
-            issue["status"] = target
+            move(key, target)
             return self.send(204)
+        if sub == "/changelog" and method == "GET":
+            # Oldest first, paged, like GET /rest/api/3/issue/{key}/changelog.
+            h = issue.get("history", [])
+            start, size = int(q.get("startAt", ["0"])[0]), min(int(q.get("maxResults", ["100"])[0]), 2)
+            return self.send(200, {"values": h[start:start + size], "startAt": start, "maxResults": size,
+                                   "total": len(h), "isLast": start + size >= len(h)})
         return self.send(405)
     def do_GET(self): self.route("GET")
     def do_POST(self): self.route("POST")

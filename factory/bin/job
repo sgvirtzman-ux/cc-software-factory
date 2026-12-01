@@ -26,7 +26,11 @@ factory never merges a job that has them: a person has to run them.
 
 Usage:
   job queue                      what /factory run should do with each labeled issue
-  job create <issue>             new job for an open `factory` issue; prints the job id
+  job create <issue>             new job for an open `factory` issue; prints the job id. An issue
+                                 whose job finished (merged, delivered or rejected) and that was
+                                 reopened since gets a new job, linked to the old one. A reopened
+                                 issue no job worked on stays its owner's: create files a new
+                                 issue linked to it and starts the job there
   job advance <job> <stage>      move a job to <stage>, or refuse; in a workspace, intake → spec
                                  also files a ticket for each repo in intake.md's `## Other repos`
   job merge <job>                APPROVE → sync with the base branch, gate, then merge the PR
@@ -46,7 +50,8 @@ Usage:
   job new-issue <title>          file a `factory` issue with the body on stdin; prints its id
   job check-tracker              check the tracker's and the code host's settings
 
-<job> is a job id (004-dark-mode) or an issue id: 12 on GitHub, PROJ-12 on Jira.
+<job> is a job id (004-dark-mode) or an issue id: 12 on GitHub, PROJ-12 on Jira. An issue
+id means its latest job: a reopened issue has one job per time it was built.
 """
 
 import json
@@ -113,6 +118,14 @@ TERMINAL = {"merged", "rejected", "delivered"}
 # factory merged it, the team merged a handed-off branch, or a person merged
 # it mid-round.
 WAITING = {"needs-info", "needs-human", "handoff"}
+# A job that's done with its ticket: its work reached the team (merged,
+# delivered), or it was rejected. When the ticket is reopened after that, the
+# reopen is a new job for the same issue (reopen_of names this one): the old
+# branch is merged or discarded, and job.json stays the record of what
+# happened. A rejection pulls the queue label, so a ticket that's reopened and
+# labeled again after one is a deliberate second try. Before a job is done, a
+# reopen is feedback on the same job instead.
+FINISHED = TERMINAL
 CONCURRENCY = CONFIG["concurrency"]
 
 
@@ -239,10 +252,21 @@ def save(job):
     tmp.replace(path)
 
 
+def job_number(job_id):
+    return int(job_id.split("-", 1)[0])
+
+
 def all_jobs():
+    """Every job, oldest first."""
     if not JOBS.exists():
         return []
-    return [load(p.name) for p in sorted(JOBS.iterdir()) if (p / "job.json").exists()]
+    paths = [p for p in JOBS.iterdir() if (p / "job.json").exists() and p.name[:3].isdigit()]
+    return [load(p.name) for p in sorted(paths, key=lambda p: job_number(p.name))]
+
+
+def jobs_for(issue_id):
+    """The issue's jobs, oldest first: more than one when it was reopened after a job finished."""
+    return [j for j in all_jobs() if j["issue"] == issue_id]
 
 
 def running(jobs):
@@ -260,10 +284,10 @@ def resolve(arg):
     if (job_dir(arg) / "job.json").exists():
         return load(arg)
     issue_id = tracker().parse_id(arg)
-    matches = [j for j in all_jobs() if issue_id is not None and j["issue"] == issue_id]
+    matches = jobs_for(issue_id) if issue_id is not None else []
     if not matches:
         die(f"no job {arg}, and no job for issue {arg}")
-    return matches[0]
+    return matches[-1]
 
 
 def first_line(path):
@@ -302,9 +326,66 @@ def quote(text):
     return "\n".join("> " + line for line in (text.strip() or "(empty)").splitlines())
 
 
+def trusted(issue, comment):
+    """Whether the factory takes this comment's words: from the issue's author,
+    the operator, or an account in config.json `tracker.trusted_commenters`
+    (by id or display name). Everyone else's comments stay out of the job."""
+    ids = {issue["author"]["id"], operator()["id"]} - {None}
+    listed = set((CONFIG.get("tracker") or {}).get("trusted_commenters") or [])
+    return comment["author"]["id"] in ids | listed or comment["author"]["name"] in listed
+
+
+def reopen_when(r):
+    """` on 2026-11-30 by Dee Bea (it was QA Ready)`, from an issue's `reopened`, as far as it's known."""
+    r = r or {}
+    return "".join([f" on {r['at'][:10]}" if r.get("at") else "", f" by {r['by']}" if r.get("by") else "",
+                    f" (it was {r['from']})" if r.get("from") else ""])
+
+
+def reopen_note(job, issue):
+    """issue.md's factory note for a job started because its ticket was reopened."""
+    when = reopen_when(job["reopened"])
+    prev = load(job["reopen_of"]) if job.get("reopen_of") else None
+    if prev and prev["stage"] == "rejected":
+        d = job_dir(prev["id"])
+        why = "rejection.md" if (d / "rejection.md").exists() else "intake.md"
+        found = [f for f in ("intake.md", "spec.md", "build.md") if f != why and (d / f).exists()]
+        note = (f"This ticket was reopened{when}, after the factory's job {prev['id']} on it was rejected; nothing "
+                f"from that job was merged. Its files are in {posix(d)}/: {why} says why it was rejected"
+                + (f", and {', '.join(found)} what it found" if found else "") + ".")
+        if prev.get("reopened"):
+            before = f"job {prev['reopen_of']}" if prev.get("reopen_of") else "people outside the factory"
+            note += (f" Job {prev['id']} was itself for a reopen: the work the ticket describes was built before it, "
+                     f"by {before}, and is probably on the base branch; don't build the ticket again. The comments "
+                     f"since job {prev['id']} should say what is still wrong. Scope this job to that, building on "
+                     "what's there and on what that job found.")
+        else:
+            note += (" The comments since then should say why the ticket is back. Scope this job with that "
+                     "rejection in mind.")
+    elif prev:
+        shipped = (f"PR #{prev['pr']}" if prev.get("pr") else f"branch `{prev['branch']}`") \
+            if deliverables.has_code(prev) else "files the team ran"
+        where = f" in `{prev['repo']}`" if ws().multi and prev.get("repo") else ""
+        note = (f"This ticket was reopened{when}, after the factory's job {prev['id']} had finished it: "
+                f"{prev['stage']}, through {shipped}{where}. That work is done; don't build the ticket again. "
+                f"The comments since the factory's last one on job {prev['id']} should say why it was reopened. "
+                f"Scope this job to what they say is still wrong, building on what's there. Job {prev['id']}'s "
+                f"files, such as spec.md and decision.md, are in {posix(job_dir(prev['id']))}/.")
+    else:
+        note = (f"This ticket was reopened{when}. The work it describes was done once already, outside the "
+                "factory, and is probably on the base branch; don't build the ticket again. The comments should "
+                "say why it was reopened. Scope this job to what they say is still wrong, building on what's there.")
+    left_out = [c["author"]["name"] for c in issue["comments"] if not trusted(issue, c)]
+    if left_out:
+        counts = ", ".join(f"{name} ({left_out.count(name)})" for name in sorted(set(left_out)))
+        note += (f"\n\nComments from people the factory doesn't take words from are left out: {counts}. If the "
+                 "comments above don't say why the ticket was reopened, the reason may be in theirs: ask (NEEDS-INFO) "
+                 "rather than guess.")
+    return note, left_out
+
+
 def write_issue_md(job):
     issue = tracker().fetch(job["issue"])
-    trusted = {issue["author"]["id"], operator()["id"]} - {None}
     source = "GitHub" if tracker().kind == "github" else "Jira"
     lines = [
         f"# Issue {issue['ref']}: {issue['title']}",
@@ -320,7 +401,7 @@ def write_issue_md(job):
         quote(issue["body"] or ""),
     ]
     job["repo_label"] = ws().label_repo(issue["labels"], LABELS["queue"])
-    comments = [c for c in issue["comments"] if c["author"]["id"] in trusted]
+    comments = [c for c in issue["comments"] if trusted(issue, c)]
     if comments:
         lines += ["", "## Comments"]
         for c in comments:
@@ -333,9 +414,25 @@ def write_issue_md(job):
     if job.get("split_from"):
         notes.append(f"The factory filed this issue for the part of {job['split_from']} that belongs in its repo; "
                      f"{job['split_from']}'s own job builds the rest. Leave `## Other repos` out of intake.md.")
+    left_out = []
+    if job.get("reopened"):
+        note, left_out = reopen_note(job, issue)
+        notes.append(note)
+    if job.get("refiled_from"):
+        src = job["refiled_from"]
+        notes.append(f"The factory filed this ticket for {src['ref']}, which was reopened{reopen_when(src.get('reopened'))} "
+                     f"but which the factory never worked on, so it stays with its owner. The work {src['ref']} "
+                     "describes was done once already, outside the factory, and is probably on the base branch; "
+                     f"don't build it again. This ticket's body quotes {src['ref']} and the comments that say why it "
+                     "was reopened. Scope this job to what they say is still wrong, building on what's there.")
     if notes:
         lines += ["", "## Factory notes", "", "\n\n".join(notes)]
     (job_dir(job["id"]) / "issue.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if left_out:
+        print(f"job: warning: {job['id']}: {issue['ref']} was reopened, and its comments from "
+              f"{', '.join(sorted(set(left_out)))} are left out of issue.md: not the issue's author, the operator or "
+              "in tracker.trusted_commenters. If they say why it was reopened (QA, say), add them to "
+              "tracker.trusted_commenters.", file=sys.stderr)
     return issue
 
 
@@ -346,7 +443,7 @@ def replied_since_question(issue):
     for c in issue["comments"]:
         if c["factory"]:
             last_factory, replied = c["created"], False
-        elif last_factory and c["author"]["id"] in {issue["author"]["id"], operator()["id"]}:
+        elif last_factory and trusted(issue, c):
             replied = True
     return replied
 
@@ -756,6 +853,15 @@ def advance(job, stage, force=False):
         if host(job):
             host(job).discard(job)
         tracker_step(job, "the issue wasn't moved back to its ready status", tracker().on_rejected)
+        if job.get("reopened"):
+            # Putting a reopened ticket back in its reopened status is a move into it too. Note it, so
+            # labeling the ticket again isn't taken for a new reopen; only someone reopening it later is.
+            try:
+                back = trackers.reopened_after(job, tracker().fetch(job["issue"])["reopened"])
+            except trackers.TrackerError:
+                back = None
+            if back:
+                job["put_back"] = back
 
     elif old == "intake":
         want = {"needs-info": "NEEDS-INFO", "rejected": "REJECT", "spec": "ACCEPT"}[stage]
@@ -921,6 +1027,38 @@ def advance(job, stage, force=False):
     return finish(job, stage)
 
 
+def remove_worktree(job, quiet=False):
+    """Remove a finished job's worktree and local branch, best effort.
+
+    It never fails the move. By the time a job finishes, the tracker has been
+    told (merged, rejected, delivered); failing here would leave the job
+    unsaved in its old stage, and the next run would tell the tracker again.
+    On Windows a folder can't be deleted while a process still runs in it or
+    holds a file open in it: a build server a check started, an editor, a
+    terminal. So a worktree that won't go is marked `worktree_left`, and `job
+    queue` tries again each run until it's gone.
+    """
+    repo = repo_of(job)
+    if not (job.get("worktree") and repo):
+        return
+    if Path(job["worktree"]).exists():
+        res = run(["git", "worktree", "remove", "--force", job["worktree"]], cwd=repo.path, check=False)
+        if res.returncode != 0:
+            job["worktree_left"] = True
+            if not quiet:
+                print(f"job: warning: {job['id']}: couldn't remove its worktree {job['worktree']} "
+                      f"({(res.stderr or res.stdout).strip()}). The job is {job['stage']} all the same. Something "
+                      "may still be using the folder (a build server, an editor, a terminal); `job queue` tries "
+                      "again on each run.", file=sys.stderr)
+            return
+    elif job.get("worktree_left"):
+        run(["git", "worktree", "prune"], cwd=repo.path, check=False)  # deleted by hand since: drop git's record
+    else:
+        return  # never made (the job stopped before intake accepted it): leave any branch by that name alone
+    run(["git", "branch", "-D", job["branch"]], cwd=repo.path, check=False)
+    job.pop("worktree_left", None)
+
+
 def finish(job, stage):
     """The end of every move: escalation, worktree cleanup, and the new stage."""
     if stage == "needs-human":
@@ -933,11 +1071,10 @@ def finish(job, stage):
             tracker().comment(job["issue"], body)
         tracker().add_label(job["issue"], LABELS["needs_human"])
 
-    if stage in TERMINAL and job.get("worktree") and Path(job["worktree"]).exists():
-        run(["git", "worktree", "remove", "--force", job["worktree"]], cwd=repo_of(job).path)
-        run(["git", "branch", "-D", job["branch"]], cwd=repo_of(job).path, check=False)
-
     job["stage"] = stage
+    if stage in TERMINAL:
+        remove_worktree(job)
+
     job["ended"] = now() if stage in TERMINAL | WAITING else None
     return job
 
@@ -967,13 +1104,108 @@ def branch_name(job_id, issue):
     return branch
 
 
+REFILED = "### Factory: reopen filed as"  # heads the comment on a reopened ticket naming the one filed for it
+REFILE_MAX_CHARS = 30000  # Jira's description limit is 32,767 characters
+
+
+def refile_body(issue, left_out):
+    """The new ticket's description: why it exists, why the original was reopened, and the original."""
+    ref = issue["ref"]
+    lines = [f"The factory filed this ticket to fix what's still wrong in {ref} ({issue['url']}). {ref} was "
+             f"reopened{reopen_when(issue['reopened'])} and labeled `{LABELS['queue']}`, but the factory never worked "
+             "on it, so that ticket stays with its owner and the fix is worked here.", "",
+             f"The work {ref} describes was done once already, outside the factory, and is probably on the base "
+             "branch: build on it rather than again. What's still wrong is in the comments below.", "",
+             "## Why it was reopened", ""]
+    taken = [c for c in issue["comments"] if not c["factory"] and trusted(issue, c)]
+    if taken:
+        lines += [f"Comments on {ref} from its author, the factory's operator and its trusted commenters:", ""]
+        for c in taken:
+            lines += [f"### {c['author']['name']}, {c['created'][:10]}", "", quote(c["body"]), ""]
+    else:
+        lines += [f"None of the comments on {ref} from its author, the factory's operator or its trusted commenters "
+                  "say why. Add the reason here as a comment.", ""]
+    if left_out:
+        lines += ["Comments from people the factory doesn't take words from are left out: "
+                  + ", ".join(f"{n} ({k})" for n, k in left_out) + ".", ""]
+    head = "\n".join(lines + [f"## {ref} as written", ""])
+    original = quote(issue["body"] or "")
+    room = REFILE_MAX_CHARS - len(head)
+    if len(original) > room:
+        cut = f"\n> (cut here; the rest is on {ref})"
+        original = original[:max(room - len(cut), 0)].rsplit("\n", 1)[0] + cut
+    return head + "\n" + original
+
+
+def refile(issue):
+    """File a new ticket for a reopened ticket the factory never worked on, and return it, fetched.
+
+    The factory takes over a reopened ticket only when one of its own jobs
+    worked on it. Any other stays with its owner: the reopen is worked from a
+    new ticket, labeled for the queue (and with the original's repo label),
+    linked to the original, and quoting its description and the trusted
+    comments that say why it was reopened. The original gets a comment naming
+    the new ticket and loses the queue label. That comment is the record: a
+    retry after a failure part way finds it and reuses the ticket it names, so
+    the factory never files two.
+    """
+    t = tracker()
+    ref = issue["ref"]
+    since = trackers.parse_time((issue["reopened"] or {}).get("at"))
+    new_id = None
+    for c in reversed(issue["comments"]):
+        m = re.search(rf"^{re.escape(REFILED)} (\S+)", c["body"].strip(), re.M) if c["factory"] else None
+        created = trackers.parse_time(c["created"])
+        if m and (since is None or (created and created > since)):
+            new_id = t.parse_id(m.group(1))
+            break
+    names = [c["author"]["name"] for c in issue["comments"] if not c["factory"] and not trusted(issue, c)]
+    left_out = [(n, names.count(n)) for n in sorted(set(names))]
+    fresh = new_id is None
+    if fresh:
+        repo = ws().label_repo(issue["labels"], LABELS["queue"])
+        labels = [LABELS["queue"]] + ([f"{LABELS['queue']}:{repo}"] if repo else [])
+        new_id = t.create(f"{ref} reopened: {issue['title']}", refile_body(issue, left_out), labels)
+        try:
+            t.comment(issue["id"], f"{REFILED} {t.ref(new_id)}\n\nThis ticket was reopened and labeled "
+                                   f"`{LABELS['queue']}`, but the factory never worked on it, so it stays with its "
+                                   f"owner. The factory filed {t.ref(new_id)}, linked to this ticket, for what's still "
+                                   f"wrong, and works from there. The `{LABELS['queue']}` label comes off this one.")
+        except trackers.TrackerError as e:
+            raise Refused(f"filed {t.ref(new_id)} for {ref}'s reopen, but couldn't say so on {ref} ({e}). Take the "
+                          f"`{LABELS['queue']}` label off {ref} by hand so it isn't filed twice, then run "
+                          f"{t.ref(new_id)}.")
+    new_ref = t.ref(new_id)
+
+    def attempt(what, step):
+        try:
+            why = step()
+        except trackers.TrackerError as e:
+            why = str(e)
+        if why:
+            print(f"job: warning: {what}: {why}", file=sys.stderr)
+    attempt(f"{ref} still has the `{LABELS['queue']}` label, so the queue will offer it again (and reuse {new_ref})",
+            lambda: t.remove_labels(issue["id"], [LABELS["queue"]]))
+    if fresh:
+        attempt(f"{new_ref} wasn't linked to {ref}", lambda: t.relate(new_id, issue["id"]))
+        attempt(f"{new_ref} isn't ready for the queue", lambda: t.make_ready(new_id))
+        print(f"job: {ref} was reopened, but the factory never worked on it, so it stays with its owner: filed "
+              f"{new_ref}, linked to it, for the reopen, and the job works from {new_ref}", file=sys.stderr)
+        if left_out:
+            print(f"job: warning: comments on {ref} from {', '.join(n for n, _ in left_out)} are left out of "
+                  f"{new_ref}: not the issue's author, the operator or in tracker.trusted_commenters. If they say why "
+                  "it was reopened (QA, say), add them to tracker.trusted_commenters.", file=sys.stderr)
+    return t.fetch(new_id)
+
+
 def cmd_create(arg):
     issue_id = tracker().parse_id(arg)
     if issue_id is None:
         die(f"{arg!r} isn't a {tracker().kind} issue id")
-    existing = [j for j in all_jobs() if j["issue"] == issue_id]
-    if existing:
-        die(f"issue {arg} already has job {existing[0]['id']} ({existing[0]['stage']})")
+    earlier = jobs_for(issue_id)
+    last = earlier[-1] if earlier else None
+    if last and last["stage"] not in FINISHED:
+        die(f"issue {arg} already has job {last['id']} ({last['stage']})")
     try:
         require_slot(None)
     except Refused as e:
@@ -983,11 +1215,27 @@ def cmd_create(arg):
         die(f"issue {issue['ref']} is closed")
     if LABELS["queue"] not in issue["labels"]:
         die(f"issue {issue['ref']} isn't labeled {LABELS['queue']}")
+    if last and not trackers.reopened_after(last, issue["reopened"]):
+        die(f"issue {arg} already has job {last['id']} ({last['stage']}); it gets a new job only once the ticket "
+            "is reopened" + (f" (moved to {tracker().reopened_status})" if tracker().kind == "jira" and
+                             tracker().reopened_status else ""))
+    refiled = None
+    if not last and issue["reopened"]:
+        # Reopened, but no job of the factory's ever worked on it: not the factory's to take over.
+        refiled, issue = issue, refile(issue)
+        issue_id, earlier = issue["id"], jobs_for(issue["id"])
+        if earlier:
+            die(f"{refiled['ref']}'s reopen is already filed as {issue['ref']}, which has job {earlier[-1]['id']} "
+                f"({earlier[-1]['stage']})")
     pr_title_prefix, pr_link_line = tracker().pr_link(issue)
     JOBS.mkdir(parents=True, exist_ok=True)
     numbers = [int(p.name.split("-")[0]) for p in JOBS.iterdir() if p.name[:3].isdigit()]
     job_id = f"{max(numbers, default=0) + 1:03d}-{slugify(issue['title'])}"
     branch = branch_name(job_id, issue)
+    if branch in {j["branch"] for j in earlier}:
+        # branch_format without {id}: every job for the issue would get the same
+        # branch, and the old one may still be on the host.
+        branch = f"{branch}-reopen-{len(earlier)}"
     job_dir(job_id).mkdir()
     job = {
         "id": job_id, "issue": issue["id"], "issue_ref": issue["ref"], "title": issue["title"],
@@ -1000,6 +1248,13 @@ def cmd_create(arg):
         "intake": None, "agents": None, "gate": None, "reviews": {},
         "cost_usd": 0.0, "started": now(), "ended": None,
     }
+    if last:
+        # The reopen this job is for, so it isn't taken for a newer one later.
+        job["reopened"] = issue["reopened"]
+        job["reopen_of"] = last["id"]
+    if refiled:
+        job["refiled_from"] = {"id": refiled["id"], "ref": refiled["ref"], "url": refiled["url"],
+                               "reopened": refiled["reopened"]}
     parent = next((j for j in all_jobs() for x in j.get("split_issues") or [] if x["issue"] == issue_id), None)
     if parent:
         job["split_from"] = issue_ref(parent)
@@ -1017,7 +1272,13 @@ def cmd_create(arg):
 def cmd_queue():
     """Rows in the order to start them. `resume` and `new` rows fit in the
     concurrency slots; the rest show as `hold` until a running job finishes."""
-    jobs = {j["issue"]: j for j in all_jobs()}
+    everything = all_jobs()
+    jobs = {j["issue"]: j for j in everything}  # the latest job per issue
+    # Finished jobs whose worktree couldn't be removed then: try again, quietly.
+    for j in everything:
+        if j.get("worktree_left") and j["stage"] in TERMINAL:
+            remove_worktree(j, quiet=True)
+            save(j)
     # A job is done once its work is merged: its PR on GitHub, or its branch on
     # the base branch in git mode.
     for j in jobs.values():
@@ -1038,8 +1299,16 @@ def cmd_queue():
     for issue in sorted(issues, key=lambda i: issue_sort_key(i["id"])):
         n = issue["id"]
         j = jobs.get(n)
-        if not j:
+        # Reopened since its latest job started? Only fetched for the few that might be.
+        reopen = (trackers.reopened_after(j, tracker().fetch(n)["reopened"])
+                  if j and issue.get("reopened") and j["stage"] in FINISHED | {"handoff"} else None)
+        if not j and issue.get("reopened"):
+            new_rows.append(("new", n, "-", "-", f"reopened, but the factory never worked on it: create files a "
+                                                 f"linked ticket to work from: {issue['title']}"))
+        elif not j:
             new_rows.append(("new", n, "-", "-", issue["title"]))
+        elif reopen and j["stage"] in FINISHED:
+            new_rows.append(("new", n, "-", "-", f"reopened after {j['id']} was {j['stage']}: {issue['title']}"))
         elif j["stage"] == "needs-info":
             if replied_since_question(tracker().fetch(n)):
                 replied_rows.append(("resume", n, j["id"], j["stage"], "author replied"))
@@ -1055,11 +1324,17 @@ def cmd_queue():
             other_rows.append(("wait", n, j["id"], j["stage"],
                                f"run the files on {issue_ref(j)} and merge "
                                + (f"PR #{j['pr']}" if j["pr"] else f"a PR from {j['branch']}") + ", or give feedback"))
+        elif j["stage"] == "handoff" and reopen:
+            # The team may have squash-merged it (git can't see that) and QA sent it back.
+            other_rows.append(("wait", n, j["id"], j["stage"],
+                               f"reopened while handed off: if its PR merged, `job merged {j['id']}` and the "
+                               f"reopen becomes a new job; if not, give feedback from the ticket"))
         elif j["stage"] == "handoff":
             other_rows.append(("wait", n, j["id"], j["stage"],
                                f"open a PR from {j['branch']} and merge it, or give feedback"))
         elif j["stage"] == "rejected":
-            other_rows.append(("skip", n, j["id"], j["stage"], f"rejected; delete factory/jobs/{j['id']} to retry"))
+            other_rows.append(("skip", n, j["id"], j["stage"],
+                               f"rejected; to retry, reopen the ticket or delete factory/jobs/{j['id']}"))
         elif j["stage"] in {"merged", "delivered"}:
             other_rows.append(("skip", n, j["id"], j["stage"], j["stage"]))
         else:
@@ -1171,12 +1446,11 @@ def issue_feedback(job):
     factory takes: the issue's author, the operator and config.json
     `tracker.trusted_commenters`. Returns (the feedback text, who was left out)."""
     issue = tracker().fetch(job["issue"])
-    trusted = {issue["author"]["id"], operator()["id"]} | set((CONFIG.get("tracker") or {}).get("trusted_commenters") or [])
     comments = issue["comments"]
     last = max((i for i, c in enumerate(comments) if c["factory"]), default=-1)
     taken, left_out = [], []
     for c in comments[last + 1:]:
-        if c["author"]["id"] in trusted or c["author"]["name"] in trusted:
+        if trusted(issue, c):
             taken.append(c)
         else:
             left_out.append(c["author"]["name"])

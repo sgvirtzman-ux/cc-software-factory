@@ -61,6 +61,12 @@ approver (opus) ── APPROVE  → sync with main, gate again, then
                 └─ ESCALATE → issue labeled factory:needs-human, with the question
 ```
 
+A ticket that QA reopens after its work merged comes back through the
+factory as a new job, linked to the first: intake reads the comments that
+explain the reopen and scopes the job to what's still wrong. A reopened ticket
+the factory never worked on stays with its owner: labeled `factory`, it gets a
+new ticket, linked to it, that the factory works from instead.
+
 One Claude Code session orchestrates every job, `concurrency` at a time
 (default 3). Each job gets its own git worktree and branch. All state lives in
 `factory/jobs/`, so if the session dies, `/factory run` picks every job back up.
@@ -104,6 +110,7 @@ factory/
   lib/shell.py                which bash runs the checks (Git Bash on Windows, never WSL)
   lib/deliverables.py         files a job hands over instead of code: SQL scripts, data
   dashboard.html              the board
+  assets/                     the dashboard's Opal logo, favicon and Inter font
 examples/jobs/                finished jobs from a real run
 tests/                        end-to-end suites against fake Jira, gh and git hosts (python3 tests/run_all.py)
 INSTALL.md                    instructions for the installing agent
@@ -174,12 +181,15 @@ pushes and syncing with `main` are plain git in both modes.
 `tracker` in `factory/config.json` picks where issues live.
 
 - **GitHub Issues**: a PR says `Closes #12`, so merging it closes the issue. In
-  git mode the factory closes the issue itself when it sees the merge.
+  git mode the factory closes the issue itself when it sees the merge. Reopen
+  an issue that's still labeled `factory` and the factory takes it up again.
 - **Jira Cloud**: the factory follows your workflow the way your team would.
   It picks up issues labeled `factory` in your ready status (for example
   `Sprint Ready`), moves each one to `In Progress` when intake accepts it, and
   to `QA Ready` when its work merges, with a comment saying how. If you
-  reject a job after it started, the issue goes back to `Sprint Ready`. It
+  reject a job after it started, the issue goes back to `Sprint Ready`. When
+  QA moves a finished ticket to `Reopened` (`reopened_status`), the factory
+  takes it up again. It
   reads and writes through the REST API with an API token, posts its decisions
   as comments, and puts the issue key in each PR's title (`PROJ-12: ...`) so a
   Jira integration for your code host can link them. Issue ids look like `PROJ-12` everywhere:
