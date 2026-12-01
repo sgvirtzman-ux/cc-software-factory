@@ -110,6 +110,7 @@ factory/
   lib/shell.py                which bash runs the checks (Git Bash on Windows, never WSL)
   lib/deliverables.py         files a job hands over instead of code: SQL scripts, data
   dashboard.html              the board
+  assets/                     the dashboard's Opal logo, favicon and Inter font
 examples/jobs/                finished jobs from a real run
 tests/                        end-to-end suites against fake Jira, gh and git hosts (python3 tests/run_all.py)
 INSTALL.md                    instructions for the installing agent

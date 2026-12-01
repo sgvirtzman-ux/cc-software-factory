@@ -25,7 +25,7 @@ try:
     line = server.stdout.readline().strip()
     check("prints its address", line == f"dashboard: http://127.0.0.1:{port}/dashboard.html", line)
     status, body = get(f"http://127.0.0.1:{port}/dashboard.html")
-    check("serves the dashboard", status == 200 and b"<title>Software Factory</title>" in body, status)
+    check("serves the dashboard", status == 200 and b"<title>Opal</title>" in body, status)
     status, _ = get(f"http://127.0.0.1:{port}/config.json")
     check("serves the factory folder", status == 200, status)
     r = subprocess.run([DASH, "--port", str(port)], capture_output=True, text=True, env=BASE_ENV, timeout=20)

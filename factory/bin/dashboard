@@ -34,7 +34,7 @@ for _stream in (sys.stdin, sys.stdout, sys.stderr):
 
 FACTORY = Path(__file__).resolve().parents[1]
 CONFIG = json.loads((FACTORY / "config.json").read_text(encoding="utf-8"))
-TITLE = b"<title>Software Factory</title>"
+TITLE = b"<title>Opal</title>"
 
 
 def already_serving(url):

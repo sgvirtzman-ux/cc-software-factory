@@ -110,6 +110,12 @@ factory/lib/workspace.py
 factory/lib/shell.py
 factory/lib/deliverables.py
 factory/dashboard.html
+factory/assets/favicon.ico
+factory/assets/opal-logo-h32.png
+factory/assets/opal-logo-h64.png
+factory/assets/opal-logo-h96.png
+factory/assets/inter-latin-wght-normal.woff2
+factory/assets/inter-LICENSE.txt
 ```
 
 ```bash
