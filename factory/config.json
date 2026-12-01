@@ -19,7 +19,7 @@
     "high":   { "code": "sonnet" }
   },
   "surface_reviewers": {
-    "ui": { "ux": "sonnet", "ui": "haiku" },
+    "ui": { "ux": "sonnet", "ui": "sonnet" },
     "security": { "security": "opus" }
   },
   "deliverables": {

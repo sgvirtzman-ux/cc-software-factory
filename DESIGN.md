@@ -231,7 +231,7 @@ them up in `config.json`:
 | low | Haiku | | | |
 | medium | Sonnet | | | |
 | high | Sonnet | | | |
-| + `ui` surface | | Sonnet | Haiku | |
+| + `ui` surface | | Sonnet | Sonnet | |
 | + `security` surface | | | | Opus |
 
 The builder always runs on Opus.

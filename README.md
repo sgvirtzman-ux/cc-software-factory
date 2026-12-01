@@ -104,7 +104,7 @@ its author, tell the factory to reject it.
     reviewer-code.md          routed   correctness, simplicity, tests
     reviewer-security.md      opus     only when intake flags `security`
     reviewer-ux.md            sonnet   only when intake flags `ui`
-    reviewer-ui.md            haiku    only when intake flags `ui`
+    reviewer-ui.md            sonnet   only when intake flags `ui`
     approver.md               opus     APPROVE or ESCALATE
 factory/
   config.json                 concurrency, rounds, labels, routing, protected paths, prices
