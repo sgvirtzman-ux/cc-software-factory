@@ -208,9 +208,11 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
     ticket to when its work doesn't pass. Set it and the queue takes labeled
     tickets in that status too. A ticket whose job finished (merged,
     delivered or rejected) and that's reopened later gets a new job, linked to
-    the first, that fixes what the comments say is wrong; a reopened ticket the factory never built gets a job told
-    it was built once already. Ask whether the project has such a status,
-    and leave it out if not.
+    the first, that fixes what the comments say is wrong. A reopened ticket
+    no factory job worked on stays with its owner: the factory files a new
+    ticket linked to it (walked to `ready_status` like a split ticket, so set
+    `ready_path` if new tickets can't move there directly) and works from that.
+    Ask whether the project has such a status, and leave it out if not.
 
   The factory makes one move at a time, so each move must be allowed directly
   in the workflow: `ready_status` → `start_status` → `merged_status`, and

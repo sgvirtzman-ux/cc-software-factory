@@ -209,12 +209,21 @@ A rejection pulls the label, so after one it takes both a new reopen and the
 label added again; the label alone shows as `skip`.
 `job create` starts a new job for it on a new branch, linked to the old one
 (`reopen_of` in `job.json`), and the old job stays as the record of what
-shipped. A ticket built outside the factory that comes in reopened starts a
-job the same way. Either way `issue.md` tells intake the work was done once
-and to scope the job to what the comments say is still wrong: start it at
-**intake** like any new job. `create` warns when it left out comments on a
-reopened ticket because their authors aren't trusted (QA, say); pass that on,
-since adding them to `tracker.trusted_commenters` is the user's call.
+shipped.
+
+The factory takes over a reopened ticket only when one of its own jobs worked
+on it. A reopened ticket no job worked on (built by people, say) stays with
+its owner. Its `new` line says so, and `job create <n>` files a new ticket
+linked to it, with the comments that explain the reopen. It takes the `factory`
+label off the original, comments there, and prints the job id for the new
+ticket (`refiled_from` in `job.json`). Pass on the line it prints about the new
+ticket. A retry reuses the ticket it filed, so it's safe to run again.
+
+Either way `issue.md` tells intake the work was done once and to scope the job
+to what the comments say is still wrong: start it at **intake** like any new
+job. `create` warns when it left out comments because their authors aren't
+trusted (QA, say); pass that on, since adding them to
+`tracker.trusted_commenters` is the user's call.
 
 Before a job's work lands, a reopen isn't a new job but feedback on the same
 one (`job feedback <n> --from-issue`). A `handoff` job whose ticket was

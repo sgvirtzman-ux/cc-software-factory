@@ -119,8 +119,9 @@ names a repo, skip this and leave `REPO` out.
 
 ## Reopened tickets
 
-When `issue.md`'s factory notes say the ticket was reopened, someone (often
-QA) sent it back after an earlier attempt. Usually its work was built once
+When `issue.md`'s factory notes say the ticket was reopened, or that the
+factory filed it for another ticket that was reopened, someone (often QA) sent
+the work back after an earlier attempt. Usually its work was built once
 already, by an earlier factory job or by people: the code the body describes
 mostly exists, and that is the earlier attempt, not a reason to reject the
 ticket as a duplicate, and not something to build again. The notes say what

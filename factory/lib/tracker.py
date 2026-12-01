@@ -629,7 +629,7 @@ def _blocks(lines):
             while i < len(lines) and lines[i].startswith(">"):
                 quoted.append(re.sub(r"^>\s?", "", lines[i]))
                 i += 1
-            inner = _blocks(quoted) or [{"type": "paragraph", "content": []}]
+            inner = _quotable(_blocks(quoted)) or [{"type": "paragraph", "content": []}]
             blocks.append({"type": "blockquote", "content": inner})
             continue
         for kind, pattern in (("bulletList", r"^\s*[-*+]\s+(.*)$"), ("orderedList", r"^\s*\d+[.)]\s+(.*)$")):
@@ -654,6 +654,27 @@ def _blocks(lines):
                 i += 1
             blocks.append(_paragraph(para))
     return blocks
+
+
+QUOTABLE = {"paragraph", "bulletList", "orderedList", "codeBlock"}
+
+
+def _quotable(blocks):
+    """What a blockquote may hold. ADF allows paragraphs, lists and code there,
+    and Jira refuses anything else, so a quoted heading becomes a bold line and
+    a quote inside the quote gives up its own quote marks."""
+    out = []
+    for b in blocks:
+        if b["type"] == "heading":
+            out.append({"type": "paragraph", "content": [
+                dict(n, marks=[m for m in n.get("marks", []) if m["type"] != "code"] + [{"type": "strong"}])
+                if n["type"] == "text" and not any(m["type"] == "code" for m in n.get("marks", [])) else n
+                for n in b.get("content", [])]})
+        elif b["type"] == "blockquote":
+            out += _quotable(b["content"])
+        elif b["type"] in QUOTABLE:
+            out.append(b)
+    return out
 
 
 def md_to_adf(markdown):

@@ -63,9 +63,9 @@ approver (opus) ── APPROVE  → sync with main, gate again, then
 
 A ticket that QA reopens after its work merged comes back through the
 factory as a new job, linked to the first: intake reads the comments that
-explain the reopen and scopes the job to what's still wrong. The same goes for
-a ticket people built by hand, if it comes back reopened and labeled
-`factory`.
+explain the reopen and scopes the job to what's still wrong. A reopened ticket
+the factory never worked on stays with its owner: labeled `factory`, it gets a
+new ticket, linked to it, that the factory works from instead.
 
 One Claude Code session orchestrates every job, `concurrency` at a time
 (default 3). Each job gets its own git worktree and branch. All state lives in
