@@ -336,11 +336,11 @@
 <script>
 const POLL_MS = 2000
 const COLUMNS = [
-  { label: 'Intake', agent: 'intake', stages: ['intake', 'needs-info'] },
-  { label: 'Spec', agent: 'spec-writer', stages: ['spec'] },
-  { label: 'Build', agent: 'builder', who: 'gate', stages: ['build', 'gate'] },
+  { label: 'Intake', who: 'intake · fable', stages: ['intake', 'needs-info'] },
+  { label: 'Spec', who: 'spec-writer · opus', stages: ['spec'] },
+  { label: 'Build', who: 'builder · gate', stages: ['build', 'gate'] },
   { label: 'Review', who: 'routed reviewers', stages: ['review'] },
-  { label: 'Approve', agent: 'approver', who: 'merge', stages: ['approve', 'merging'] },
+  { label: 'Approve', who: 'approver · merge', stages: ['approve', 'merging'] },
   { label: 'Needs human', who: 'you', stages: ['needs-human', 'handoff'], cls: 'human' },
   { label: 'Done', who: 'merged · delivered · rejected', stages: ['merged', 'delivered', 'rejected'], cls: 'merged-col' },
 ]
@@ -353,18 +353,10 @@ const SHORT = { code: 'code', ux: 'ux', ui: 'ui', security: 'sec' }
 // glance. Picked to sit apart from the stage colors; past these, a hash of the name.
 const REPO_COLORS = ['#6c9eff', '#ff79c6', '#f1fa8c', '#2dd4bf', '#a3e635', '#a78bfa', '#7dd3fc', '#fda4af']
 let repoColors = new Map()
-// config.json `models`: the model each fixed-stage agent runs on, shown in its column's header.
-let models = {}
-
-// A column's header names its agent, with the model config.json gives it, then any script.
-function whoOf(c) {
-  const model = typeof models[c.agent] === 'string' ? ` (${models[c.agent]})` : ''
-  return [c.agent && c.agent + model, c.who].filter(Boolean).join(' · ')
-}
 
 async function loadRepoColors() {
   let repos
-  try { ({ repos, models = {} } = JSON.parse(await fetchText('config.json'))) } catch { return } // keep the last ones
+  try { repos = JSON.parse(await fetchText('config.json')).repos } catch { return } // keep the last ones
   repoColors = new Map(Object.entries(repos || {}).map(([name, r], n) => {
     const own = typeof r?.color === 'string' && CSS.supports('color', r.color) ? r.color : null
     return [name, own || REPO_COLORS[n] || hashColor(name)]
@@ -515,7 +507,7 @@ async function render() {
   const html = COLUMNS.map((c) => `
     <section class="col ${c.cls || ''}">
       <div class="col-head">
-        <h2>${c.label}</h2><span class="who" title="${esc(whoOf(c))}">${esc(whoOf(c))}</span>
+        <h2>${c.label}</h2><span class="who">${c.who}</span>
         <span class="count">${cards.get(c).length || ''}</span>
       </div>
       ${cards.get(c).reverse().join('') || '<div class="empty">—</div>'}

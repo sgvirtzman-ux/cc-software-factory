@@ -148,38 +148,6 @@ f.job("advance", j19, "rejected")
 check("rejected at intake: a branch with the job's name is left alone",
       f.state(j19)["stage"] == "rejected" and f.git("branch", "--list", f.state(j19)["branch"]).strip(),
       f.git("branch", "--list", f.state(j19)["branch"]))
-
-# Models come from config.json alone: `models` for the fixed-stage agents, routing for reviewers.
-r = f.job("check-tracker")
-check("check-tracker lists every agent's model and the reviewer routes",
-      "models: intake fable, spec-writer opus, builder opus, approver opus" in r.stdout
-      and "routing.high.code opus" in r.stdout and "surface_reviewers.ui.ui sonnet" in r.stdout, r.stdout)
-I["PROJ-20"] = {"summary": "Models", "labels": ["factory"], "status": "Sprint Ready", "description": desc, "comments": []}
-j20 = f.job("create", "PROJ-20").stdout.strip()
-check("job model: intake's model before routing", f.job("model", j20, "intake").stdout.strip() == "fable")
-r = f.job("model", j20, "reviewer-code", ok=False)
-check("job model: a reviewer before routing refuses", r.returncode != 0 and "isn't routed yet" in r.stderr, r.stderr)
-(f.dir(j20) / "intake.md").write_text("DECISION: ACCEPT\nRISK: high\nSURFACES: ui\nRESCOPED: no\n\n## Summary\n- ok\n\n## Scope\nDo it.\n")
-f.bin("route", j20)
-check("job model: routed reviewers, by name or reviewer-<name>",
-      [f.job("model", j20, a).stdout.strip() for a in ("reviewer-code", "ux", "reviewer-ui", "builder", "approver")]
-      == ["opus", "sonnet", "sonnet", "opus", "opus"])
-r = f.job("model", j20, "reviewer-security", ok=False)
-check("job model: a reviewer the job didn't route refuses, naming the routed ones",
-      r.returncode != 0 and "code, ux, ui" in r.stderr, r.stderr)
-cfg_path = f.repo / "factory/config.json"
-saved = cfg_path.read_text()
-cfg = json.loads(saved); del cfg["models"]["builder"]; cfg["models"]["approver"] = " "
-cfg_path.write_text(json.dumps(cfg))
-r = f.job("check-tracker", ok=False)
-check("a missing or blank model in config.json `models` is refused by name",
-      r.returncode != 0 and "needs a model for builder, approver" in r.stderr, r.stderr)
-r = f.job("model", j20, "builder", ok=False)
-check("job model refuses too, rather than spawning on whatever the session runs", r.returncode != 0, r.stdout)
-cfg_path.write_text(saved)
-frontmatter = {p.name: p.read_text().split("---")[1] for p in (f.repo / ".claude/agents").glob("*.md")}
-check("no agent's frontmatter names a model", len(frontmatter) == 8
-      and not [n for n, fm in frontmatter.items() if "\nmodel:" in fm], frontmatter.keys())
 srv.shutdown()
 
 # ================= github mode + GitHub Issues (unchanged behaviour) =================
