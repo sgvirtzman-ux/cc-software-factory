@@ -35,6 +35,24 @@ authenticated [`gh`](https://cli.github.com/); for Jira, an Atlassian API
 token. If your project has pages, the builder and the UX and UI reviewers also
 need the `agent-browser` CLI to look at them.
 
+### Updating
+
+To move an existing install to the latest version, open Claude Code where you
+installed it (the project, or the workspace folder) and paste:
+
+```text
+Update the software factory in this project from the reference repository:
+
+https://github.com/sgvirtzman-ux/cc-software-factory/tree/main
+```
+
+Your agent follows **Updating an install** in [`INSTALL.md`](INSTALL.md). It
+replaces the files that are the same in every install, merges the ones it
+tailored to your project without losing that tailoring, adds any new config
+keys and labels, and leaves `checks.sh` alone. It asks before changing a
+setting you may have chosen (reviewer routing, concurrency, rounds), or adding
+an optional tool. Run it between jobs, not while `/factory run` is working.
+
 ## The loop
 
 ```

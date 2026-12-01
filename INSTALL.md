@@ -7,7 +7,11 @@ project's root. Don't clone this repository.
 The source is the folder the user pointed you at. On GitHub, read files from
 `https://raw.githubusercontent.com/sgvirtzman-ux/cc-software-factory/main/<path>`.
 
-First, look at the folder you're in. If it's a git repo, the factory builds
+First, look at the folder you're in. If the factory is already installed
+there (`.claude/skills/factory/SKILL.md` or `factory/bin/job` exists), this is
+an update: skip the steps below and follow **Updating an install** at the end.
+
+If it's a git repo, the factory builds
 that repo: follow the steps as written. If it isn't, and it holds several git
 clones side by side, it's a **workspace**: one factory builds in all of those
 repos, picking the repo per job. Confirm with the user, then follow the same
@@ -598,3 +602,70 @@ Claude Code in the workspace folder and run `/factory` there; that the factory
 picks the repo per issue, and a `factory:<repo>` label fixes it; and that a
 job builds in one repo, so an issue that spans repos is cut down to its main
 repo, and the factory files a ticket for each other repo, each its own job.
+
+## Updating an install
+
+The factory is already installed and the user wants the reference's latest
+version. Some installed files are copied unchanged, and some were tailored to
+this project in step 2. Replace the first kind and merge the second: an update
+must never lose what the install learned about the project. Read this whole
+file first; steps 1 and 2 say which file is which.
+
+**Before changing anything.** Stop and tell the user if a `/factory run`
+session is running, or if `factory/bin/job summary` shows a job mid-stage
+(`intake`, `spec`, `build`, `gate`, `review`, `approve` or `merging`): an
+update mid-job can change the rules a running job follows. Jobs that wait on a
+person (`needs-info`, `needs-human`, `handoff`) are fine. The working tree must
+be clean. Stay on the current branch, and never touch `factory/jobs/` or
+`.worktrees/`.
+
+**1. Replace** the files step 1 copies unchanged with the reference's
+current version: `.claude/skills/factory/SKILL.md`, everything in
+`factory/bin/` and `factory/lib/`, `factory/dashboard.html` and
+`factory/assets/`. Add any file in step 1's list that's missing here, and
+delete any file in `factory/bin/`, `factory/lib/` or `factory/assets/` that
+isn't in the list anymore. Run step 1's `chmod +x` line again.
+
+**2. Merge** the files step 2 tailors. Show the user each merge.
+
+- **Agents** (`.claude/agents/*.md`): diff each one against the reference's
+  version. Keep what step 2's **Agents** list says the install adds (the
+  project's hot spots, design tokens, users, SQL dialect and script rules,
+  escalation rules, and what the project is for); take everything else from
+  the reference. Frontmatter follows the reference exactly: the same keys, and
+  a `model` only on the agents that have one there. Reviewers have none,
+  because `config.json` routing sets their models.
+- **`factory/config.json`**: keep every value this project set (tracker, code
+  host, base branch, `repos`, labels, `protected_paths`, ports, `bash`,
+  `branch_format`). Add any key the reference has that this file lacks, with
+  the reference's value. Merge `prices_usd_per_mtok`: take the reference's
+  prices and keep any model this file prices that the reference doesn't. For
+  `routing`, `surface_reviewers`, `concurrency` and `max_rounds`, when the
+  local value differs from the reference's, show both side by side and ask
+  which to keep: the reference's defaults may have moved, or the user may
+  have chosen theirs.
+- **`factory/checks.sh`** (or `factory/checks/<repo>.sh` in a workspace):
+  leave it alone.
+- **`AGENTS.md`** (or `CLAUDE.md`): check it against step 2's **`AGENTS.md`**
+  list and its **Software factory** section. Add only what's missing, and ask
+  before changing anything the user wrote.
+- **`.gitignore`** and **labels**: add any line or label step 2 lists that
+  isn't there yet (on GitHub, `gh label create` for each missing label).
+
+**3. Optional tools.** For each tool step 2 offers (such as **safe-sqlcmd**):
+if it's installed, replace its script but keep what step 2 set for this
+project (safe-sqlcmd's `ValidateSet`s and the command form in `AGENTS.md`). If
+it isn't installed, tell the user what it does and ask whether they want it;
+if so, follow its steps in steps 0 to 3. Never copy a tool's config files into
+the project, never read or overwrite ones that already exist outside it, and
+never ask the user to paste a password into the chat.
+
+**4. Verify.** Run all of step 3, including 3.1's `checks.sh` run in a fresh
+worktree.
+
+**5. Hand over.** Show the user the diff in three groups: replaced files,
+merged files (saying what was kept from this project in each), and config
+changes. Commit on the current branch with a one-line message, and ask before
+pushing: jobs branch from `origin/<base_branch>`, so the update only takes
+effect there once it's pushed. In a workspace, skip the commit and push; the
+workspace isn't a repo.
