@@ -149,6 +149,13 @@ try:
 except AssertionError as e:
     ok = str(e)
 check("md_to_adf: real decision.md + extras is valid ADF", ok is True, ok)
+quoted = tracker.md_to_adf("> ## Problem\n> Some `code`.\n> > nested\n> - item\n")
+try:
+    fj.validate_adf(quoted); ok = True
+except AssertionError as e:
+    ok = str(e)
+check("md_to_adf: a quoted heading or quote becomes what Jira accepts in a quote", ok is True
+      and quoted["content"][0]["content"][0]["content"][0]["marks"] == [{"type": "strong"}], ok)
 round_trip = tracker.adf_to_text(tracker.md_to_adf("## Hi\n\nSome `code` and **bold**.\n\n- a\n- b"))
 check("adf_to_text round trip", round_trip == "## Hi\n\nSome `code` and bold.\n\n- a\n- b", repr(round_trip))
 

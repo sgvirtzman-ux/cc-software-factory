@@ -113,13 +113,29 @@ failed one), so it goes back through intake, which scopes it to what the
 comments say is still wrong, can ask when they don't say, and can reject a
 reopen that isn't a code problem; the spec then tests the fix and that what
 worked still does. `issue.md` tells intake the ticket was reopened and points
-at the earlier job's files. A ticket built by people outside the factory and
-then reopened comes in the same way, minus the earlier job. What counts as a
+at the earlier job's files.
+
+The factory takes over a reopened ticket only when one of its own jobs worked
+on it. A ticket people built, reopened and labeled `factory`, belongs to its
+owner: its history, assignee and QA trail are theirs, and the factory's work
+on it should be its own ticket. So `job create` files a new ticket for the
+reopen, linked to the original (Jira's `link_type`; on GitHub, the body names
+it), labeled for the queue, and quoting the original's description and the
+trusted comments that say why it was reopened. It takes the `factory` label
+off the original and comments there naming the new ticket, then starts the
+job on the new one. That comment is also the record a retry looks for, so a
+failure part way never files two. What counts as a
 reopen is "reopened after the latest job started": the tracker reports when
 (Jira's changelog, GitHub's issue events), and each job records the reopen it
 was started for, so a ticket that sits in `Reopened` while its fix is built
-isn't picked up twice. Before a job's work lands, a reopen is feedback on the
-same job instead (`job feedback --from-issue`): its branch is still open. The
+isn't picked up twice. A rejected job counts as finished too. The rejection
+pulled the `factory` label, so a ticket that's reopened after it and labeled
+again is a deliberate second try, and the new job's notes send intake to the
+rejected job's reasons and findings. Labeling it again without a new reopen
+doesn't restart it, including when the rejection itself moved the ticket back
+to `reopened_status`: the job records that move (`put_back`) so it isn't
+mistaken for QA's. Before a job is finished, a reopen is feedback on the same
+job instead (`job feedback --from-issue`): its branch is still open. The
 one muddy case is git mode's squash merge, which git can't see: a handed-off
 job's ticket can be merged, tested and reopened while the factory still
 thinks it's waiting for a PR. The queue flags that line and asks; once a

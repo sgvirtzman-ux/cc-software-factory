@@ -201,18 +201,29 @@ finished:
 A job is finished for this run when it reaches `merged`, `delivered`,
 `rejected`, `needs-info`, `needs-human` or `handoff`.
 
-**Reopened tickets.** A ticket whose job finished (`merged` or `delivered`)
-that is reopened and still labeled `factory` (on Jira, moved to
+**Reopened tickets.** A ticket whose job finished (`merged`, `delivered` or
+`rejected`) that is reopened and labeled `factory` (on Jira, moved to
 `tracker.reopened_status`; on GitHub, the issue reopened) shows in
 `factory/bin/job queue` as `new` again, with a note naming the finished job.
+A rejection pulls the label, so after one it takes both a new reopen and the
+label added again; the label alone shows as `skip`.
 `job create` starts a new job for it on a new branch, linked to the old one
 (`reopen_of` in `job.json`), and the old job stays as the record of what
-shipped. A ticket built outside the factory that comes in reopened starts a
-job the same way. Either way `issue.md` tells intake the work was done once
-and to scope the job to what the comments say is still wrong: start it at
-**intake** like any new job. `create` warns when it left out comments on a
-reopened ticket because their authors aren't trusted (QA, say); pass that on,
-since adding them to `tracker.trusted_commenters` is the user's call.
+shipped.
+
+The factory takes over a reopened ticket only when one of its own jobs worked
+on it. A reopened ticket no job worked on (built by people, say) stays with
+its owner. Its `new` line says so, and `job create <n>` files a new ticket
+linked to it, with the comments that explain the reopen. It takes the `factory`
+label off the original, comments there, and prints the job id for the new
+ticket (`refiled_from` in `job.json`). Pass on the line it prints about the new
+ticket. A retry reuses the ticket it filed, so it's safe to run again.
+
+Either way `issue.md` tells intake the work was done once and to scope the job
+to what the comments say is still wrong: start it at **intake** like any new
+job. `create` warns when it left out comments because their authors aren't
+trusted (QA, say); pass that on, since adding them to
+`tracker.trusted_commenters` is the user's call.
 
 Before a job's work lands, a reopen isn't a new job but feedback on the same
 one (`job feedback <n> --from-issue`). A `handoff` job whose ticket was
@@ -329,8 +340,9 @@ new feature, ask.
   Jira, a ticket the factory had moved to its in-progress status goes back to
   its ready status; pass on any warning, including one that tickets queued at
   handoff build on the change being rejected. The
-  issue stays open; to bring it back, delete `factory/jobs/<id>` and add the
-  `factory` label again.
+  issue stays open. It comes back as a new job, linked to this one, once it's
+  reopened (see **Reopened tickets**) and labeled `factory` again; to retry it
+  without a reopen, delete `factory/jobs/<id>` and add the label again.
 - **An answer to a `needs-info` question**: post their words on the issue,
   verbatim on stdin, then `factory/bin/job advance <id> intake` and go to
   **intake**:

@@ -422,9 +422,11 @@ function card(job, rounds) {
     : job.stage === 'needs-info' ? '<span class="flag wait">asked author</span>'
     : job.stage === 'rejected' ? '<span class="flag wait">rejected</span>' : ''
   const risk = job.intake?.risk
-  // A job for a reopened ticket: after an earlier job (reopen_of), or after work done outside the factory.
+  // A job for a reopened ticket: after an earlier job (reopen_of), or on a ticket the factory filed
+  // for a reopened one it never worked on (refiled_from).
   const reopen = job.reopen_of
     ? `<span title="the ticket was reopened after job ${esc(job.reopen_of)} finished">reopen of ${esc(job.reopen_of.split('-')[0])}</span>`
+    : job.refiled_from ? `<span title="filed for ${esc(job.refiled_from.ref)}, which was reopened">reopen of ${esc(job.refiled_from.ref)}</span>`
     : job.reopened ? '<span title="the ticket was reopened after work done outside the factory">reopened</span>' : ''
   const meta = [
     repoTag(job),

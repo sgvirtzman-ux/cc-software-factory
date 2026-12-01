@@ -73,6 +73,9 @@ def validate_adf(doc):
             assert n["content"] and all(k["type"] == "listItem" for k in n["content"]), "list needs listItems"
         if t == "listItem":
             assert n["content"] and n["content"][0]["type"] == "paragraph"
+        if t == "blockquote":  # Jira refuses a heading or a quote inside a quote
+            assert all(k["type"] in {"paragraph", "bulletList", "orderedList", "codeBlock"} for k in n["content"]), \
+                f"blockquote holds {[k['type'] for k in n['content']]}"
         if t in TEXT_BLOCKS | {"codeBlock"}:
             assert all(k["type"] in {"text", "hardBreak"} for k in n.get("content", [])), f"{t} holds blocks"
         for k in n.get("content", []):
@@ -177,7 +180,7 @@ class H(BaseHTTPRequestHandler):
             validate_adf(body["body"])
             who = ME if not body.get("_as") else REPORTER
             c = {"id": str(len(issue["comments"]) + 1), "author": who,
-                 "created": f"2026-11-27T00:00:{len(issue['comments']):02d}.000+0000",
+                 "created": stamp(),  # now, as Jira does: the factory compares it with reopen times
                  "body": body["body"], "properties": body.get("properties", [])}
             issue["comments"].append(c)
             return self.send(201, c)

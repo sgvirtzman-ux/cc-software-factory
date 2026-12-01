@@ -119,11 +119,13 @@ names a repo, skip this and leave `REPO` out.
 
 ## Reopened tickets
 
-When `issue.md`'s factory notes say the ticket was reopened, its work was
-built once already, by an earlier factory job or by people, and someone (often
-QA) sent it back. The code the body describes mostly exists: that is the
-earlier attempt, not a reason to reject the ticket as a duplicate, and not
-something to build again.
+When `issue.md`'s factory notes say the ticket was reopened, or that the
+factory filed it for another ticket that was reopened, someone (often QA) sent
+the work back after an earlier attempt. Usually its work was built once
+already, by an earlier factory job or by people: the code the body describes
+mostly exists, and that is the earlier attempt, not a reason to reject the
+ticket as a duplicate, and not something to build again. The notes say what
+came before.
 
 - Find what the comments say is still wrong, such as the acceptance checks QA
   marked as failing, and check it against the code. When an earlier factory
@@ -132,6 +134,11 @@ something to build again.
 - Scope the job to fixing that, keeping what already works. Say in Scope what
   the reopen found, and set `RESCOPED: yes` when that's narrower than the
   ticket.
+- When the notes say the earlier factory job was rejected, read why (its
+  `rejection.md`, or its `intake.md` when intake rejected it) and what it found
+  (`spec.md`, `build.md`) before scoping. Build on its findings instead of
+  repeating them, such as an investigation it already ran, and don't make a
+  change it was rejected for unless the comments since ask for it.
 - If the comments don't say what's wrong, or say it in a way the code can't
   settle, ask (NEEDS-INFO). If what they describe isn't a defect in the
   change (a check that couldn't be run, an environment that was down), say
