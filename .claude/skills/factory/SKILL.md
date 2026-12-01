@@ -99,8 +99,9 @@ agent and for the human, not for you. Your context has to last the whole run.
 
 Spawn every agent with the Agent tool, in the background, with
 `subagent_type` set to the agent's name. Pass `model` from `job.json`
-`agents` for the reviewers, and never for intake, spec-writer, builder or
-approver: their frontmatter sets it. Each agent replies with one line;
+`agents` for the reviewers, every time: their frontmatter names none, so
+`config.json` routing is the only place their model is set. Never pass it for
+intake, spec-writer, builder or approver: their frontmatter sets it. Each agent replies with one line;
 you are notified when it finishes, and you advance that job then. While agents
 run, don't poll and don't wait: end your turn with a one-line status.
 

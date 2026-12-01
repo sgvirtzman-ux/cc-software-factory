@@ -148,6 +148,9 @@ f.job("advance", j19, "rejected")
 check("rejected at intake: a branch with the job's name is left alone",
       f.state(j19)["stage"] == "rejected" and f.git("branch", "--list", f.state(j19)["branch"]).strip(),
       f.git("branch", "--list", f.state(j19)["branch"]))
+reviewers = {p.name: p.read_text().split("---")[1] for p in (f.repo / ".claude/agents").glob("reviewer-*.md")}
+check("no reviewer's frontmatter names a model: config.json routing sets it", len(reviewers) == 4
+      and not [n for n, fm in reviewers.items() if "\nmodel:" in fm], reviewers.keys())
 srv.shutdown()
 
 # ================= github mode + GitHub Issues (unchanged behaviour) =================

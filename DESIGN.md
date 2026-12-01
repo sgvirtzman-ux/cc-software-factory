@@ -228,16 +228,17 @@ them up in `config.json`:
 
 | | code review | ux | ui | security |
 |---|---|---|---|---|
-| low | Haiku | | | |
+| low | Sonnet | | | |
 | medium | Sonnet | | | |
-| high | Sonnet | | | |
-| + `ui` surface | | Sonnet | Haiku | |
+| high | Opus | | | |
+| + `ui` surface | | Sonnet | Sonnet | |
 | + `security` surface | | | | Opus |
 
 The builder always runs on Opus.
 
-A low-risk change with no UI runs one Haiku reviewer. Routing is visible in
-one file and changes without touching a prompt.
+A low-risk change with no UI runs one Sonnet reviewer. Routing is visible in
+one file and changes without touching a prompt: the reviewers' frontmatter
+names no model, so config can't be contradicted by a stale default.
 
 **Scripts decide whether it works.** The gate runs `checks.sh` before any
 reviewer is spawned, and again after syncing with `main` before the merge.

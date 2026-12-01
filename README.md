@@ -52,7 +52,7 @@ builder (opus) → commits, pushes (GitHub: the factory opens a draft PR)
         ▼            ▲
 gate (script) ─FAIL──┤  factory/checks.sh; no reviewer runs on a failing build
         ▼ PASS       │
-reviewers ─CHANGES───┘  code (haiku | sonnet), + ux & ui on UI changes, + security
+reviewers ─CHANGES───┘  code (sonnet | opus), + ux & ui on UI changes, + security
         ▼ all PASS
 approver (opus) ── APPROVE  → sync with main, gate again, then
                 │              GitHub: gh pr merge
@@ -100,9 +100,9 @@ its author, tell the factory to reject it.
     spec-writer.md            opus     spec.md
     builder.md                opus     code, commits, the PR, build.md
     reviewer-code.md          routed   correctness, simplicity, tests
-    reviewer-security.md      opus     only when intake flags `security`
-    reviewer-ux.md            sonnet   only when intake flags `ui`
-    reviewer-ui.md            haiku    only when intake flags `ui`
+    reviewer-security.md      routed   only when intake flags `security`
+    reviewer-ux.md            routed   only when intake flags `ui`
+    reviewer-ui.md            routed   only when intake flags `ui`
     approver.md               opus     APPROVE or ESCALATE
 factory/
   config.json                 concurrency, rounds, labels, routing, protected paths, prices
@@ -126,7 +126,9 @@ INSTALL.md                    instructions for the installing agent
 DESIGN.md                     how it works and why
 ```
 
-[`DESIGN.md`](DESIGN.md) explains each decision.
+[`DESIGN.md`](DESIGN.md) explains each decision. "routed" means the model comes
+from `factory/config.json`: `routing` picks the code reviewer's per risk, and
+`surface_reviewers` picks the UX, UI and security reviewers'.
 
 ## One repo or a workspace of many
 
