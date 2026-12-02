@@ -1,0 +1,139 @@
+"""Reviewer routing and advisory reviewers, end to end with GitHub mode and a fake `gh`.
+
+route: risk and intake's surfaces pick the reviewers; `deliverable_surfaces`
+adds `db` to every job that delivers files; `advisory_reviewers` marks the ones
+on trial. job: advisory CHANGES never send a job back or hold it from approval,
+but the round still waits for them. The agent files match config.json."""
+import json, os, re, sys
+from pathlib import Path
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from support import FAKE_BIN, Checks, workdir
+from pipeline import Factory
+
+check = Checks()
+
+def gh_cfg(cfg):
+    cfg["tracker"] = {"type": "github"}; cfg["codehost"] = {"type": "github"}; cfg["concurrency"] = 10
+ghdir = workdir("fake-gh-reviewers"); gstate = ghdir / "gh_state.json"; glog = ghdir / "gh_log.jsonl"
+gstate.write_text(json.dumps({"issues": {str(n): {"title": f"Issue {n}", "body": "b", "author": "alice", "labels": ["factory"],
+    "state": "OPEN", "comments": []} for n in range(31, 40)}}))
+glog.write_text("")
+f = Factory("reviewers", gh_cfg, {"PATH": f"{FAKE_BIN}{os.pathsep}{os.environ['PATH']}", "FAKE_GH_STATE": str(gstate),
+                                   "FAKE_GH_LOG": str(glog)})
+cfg_path = f.repo / "factory/config.json"
+
+
+def accept(issue, risk, surfaces, deliverable="code"):
+    jid = f.job("create", issue).stdout.strip()
+    (f.dir(jid) / "intake.md").write_text(f"DECISION: ACCEPT\nRISK: {risk}\nSURFACES: {surfaces}\nRESCOPED: no\n"
+                                          f"DELIVERABLE: {deliverable}\n\n## Summary\n- ok\n\n## Scope\nDo it.\n")
+    return jid, f.bin("route", jid).stdout.strip()
+
+
+def to_review(jid, deliverable="code"):
+    d = f.dir(jid)
+    f.job("advance", jid, "spec"); (d / "spec.md").write_text("# A change\n"); f.job("advance", jid, "build")
+    if deliverable == "code":
+        f.commit_and_push(jid, f"{jid}.txt", "x\n")
+    else:
+        f.write_files(jid, {"01-fix.sql": "UPDATE t SET a = 1 WHERE id = 42;\n"})
+    (d / "build.md").write_text("STATUS: READY\n\n# Build\n\n## Summary\n- done\n\n## Deliverables\nRun 01.\n\n## Log\n")
+    f.job("advance", jid, "gate")
+    g = f.bin("gate", jid, ok=False)
+    assert "GATE: PASS" in g.stdout, g.stdout + g.stderr
+    f.job("advance", jid, "review")
+
+
+def review(jid, r, verdict):
+    rd = f.dir(jid) / f"round-{f.state(jid)['round']}"
+    (rd / f"review-{r}.md").write_text(f"VERDICT: {verdict}\n\n## Summary\n- {verdict.lower()}\n\n## Findings\nNone.\n")
+
+
+# ---- Routing ---------------------------------------------------------------
+j1, out = accept("31", "low", "none")
+check("low risk, no surfaces: the code reviewer alone, nothing advisory",
+      f.state(j1)["agents"] == {"reviewers": {"code": "sonnet"}} and "advisory" not in out, (f.state(j1)["agents"], out))
+
+j2, out = accept("32", "medium", "db")
+a = f.state(j2)["agents"]
+check("medium risk with the db surface: code, silent-failures and db, the last two advisory",
+      a["reviewers"] == {"code": "sonnet", "silent-failures": "sonnet", "db": "opus"}
+      and a["advisory"] == ["silent-failures", "db"], a)
+check("route prints which reviewers are advisory",
+      "silent-failures sonnet (advisory)" in out and "db opus (advisory)" in out and "code sonnet," in out, out)
+
+j3, out = accept("33", "low", "none", deliverable="files")
+check("a files job gets the db reviewer though intake listed no surface",
+      f.state(j3)["agents"]["reviewers"] == {"code": "sonnet", "db": "opus"}, f.state(j3)["agents"])
+j4, _ = accept("34", "high", "ui, security, db", deliverable="both")
+check("a both job that already lists db gets it once, alongside the other surfaces",
+      list(f.state(j4)["agents"]["reviewers"]) == ["code", "silent-failures", "ux", "ui", "security", "db"],
+      f.state(j4)["agents"])
+
+# ---- Advisory verdicts -----------------------------------------------------
+to_review(j2)
+review(j2, "code", "PASS"); review(j2, "silent-failures", "CHANGES")
+f.job("sync", j2)
+r = f.job("advance", j2, "approve", ok=False)
+check("the round still waits for every advisory review",
+      r.returncode != 0 and "missing reviews from: db" in r.stderr, r.stderr)
+review(j2, "db", "CHANGES")
+s = f.job("sync", j2).stdout
+check("sync marks advisory verdicts",
+      "code:PASS silent-failures:CHANGES(advisory) db:CHANGES(advisory)" in s, s)
+r = f.job("advance", j2, "build", ok=False)
+check("advisory CHANGES alone don't send the job back to build",
+      r.returncode != 0 and "every blocking review passed" in r.stderr, r.stderr)
+f.job("advance", j2, "approve")
+check("advisory CHANGES don't hold the job from approval", f.state(j2)["stage"] == "approve", f.state(j2)["stage"])
+
+j5, _ = accept("35", "high", "none")
+to_review(j5)
+review(j5, "code", "CHANGES"); review(j5, "silent-failures", "CHANGES"); f.job("sync", j5)
+r = f.job("advance", j5, "approve", ok=False)
+check("a blocking CHANGES still holds approval, and the refusal names only it",
+      r.returncode != 0 and "reviews want CHANGES: code" in r.stderr and "silent" not in r.stderr, r.stderr)
+f.job("advance", j5, "build")
+check("a blocking CHANGES sends the job to the next round", f.state(j5)["round"] == 2, f.state(j5))
+
+to_review(j3, deliverable="files")
+review(j3, "code", "PASS"); review(j3, "db", "PASS"); f.job("sync", j3); f.job("advance", j3, "approve")
+check("a files job's review round completes with the db review", f.state(j3)["stage"] == "approve", f.state(j3)["stage"])
+
+# Promoting a reviewer out of the trial: take it off advisory_reviewers and its CHANGES block again.
+cfg = json.loads(cfg_path.read_text()); cfg["advisory_reviewers"] = ["db"]; cfg_path.write_text(json.dumps(cfg, indent=2))
+j6, out = accept("36", "medium", "none")
+to_review(j6)
+review(j6, "code", "PASS"); review(j6, "silent-failures", "CHANGES"); f.job("sync", j6)
+r = f.job("advance", j6, "approve", ok=False)
+check("a reviewer taken off advisory_reviewers blocks again",
+      "advisory" not in out and "advisory" not in f.state(j6)["agents"]
+      and r.returncode != 0 and "reviews want CHANGES: silent-failures" in r.stderr, (out, r.stderr))
+# Jobs already routed keep the advisory list they were routed with.
+check("a job routed earlier keeps its advisory list", f.state(j2)["agents"]["advisory"] == ["silent-failures", "db"])
+
+# ---- Agents and config agree -----------------------------------------------
+cfg = json.loads((f.repo / "factory/config.json").read_text())
+routed = set()
+for table in (cfg["routing"], cfg["surface_reviewers"]):
+    for m in table.values():
+        routed |= set(m)
+agents = f.repo / ".claude/agents"
+missing = [r for r in routed if not (agents / f"reviewer-{r}.md").exists()]
+check("every reviewer config.json routes has an agent file", not missing, missing)
+bad = []
+for r in routed - set(missing):
+    text = (agents / f"reviewer-{r}.md").read_text()
+    fm = text.split("---")[1]
+    if f"\nname: reviewer-{r}\n" not in fm or "\nmodel:" in fm or f"round-<N>/review-{r}.md" not in text:
+        bad.append(r)
+check("each reviewer agent is named for its file, names no model, and writes review-<r>.md", not bad, bad)
+surfaces = {s for d in cfg["deliverable_surfaces"].values() for s in d}
+check("deliverable_surfaces names only configured surfaces", surfaces <= set(cfg["surface_reviewers"]), surfaces)
+intake = (f.repo / ".claude/agents/intake.md").read_text()
+check("intake defines every configured surface",
+      all(re.search(rf"`{s}` if ", intake) for s in cfg["surface_reviewers"]), list(cfg["surface_reviewers"]))
+dash = (f.repo / "factory/dashboard.html").read_text()
+check("the dashboard orders every routed reviewer's file", all(f"'review-{r}'" in dash for r in routed), routed)
+
+check.finish()

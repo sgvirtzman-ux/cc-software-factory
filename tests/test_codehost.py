@@ -149,7 +149,7 @@ check("rejected at intake: a branch with the job's name is left alone",
       f.state(j19)["stage"] == "rejected" and f.git("branch", "--list", f.state(j19)["branch"]).strip(),
       f.git("branch", "--list", f.state(j19)["branch"]))
 reviewers = {p.name: p.read_text().split("---")[1] for p in (f.repo / ".claude/agents").glob("reviewer-*.md")}
-check("no reviewer's frontmatter names a model: config.json routing sets it", len(reviewers) == 4
+check("no reviewer's frontmatter names a model: config.json routing sets it", len(reviewers) >= 4
       and not [n for n, fm in reviewers.items() if "\nmodel:" in fm], reviewers.keys())
 srv.shutdown()
 
@@ -192,7 +192,7 @@ g.job("advance", jid, "gate")
 check("existing PR reused", g.state(jid)["pr"] == 200 and len(json.loads(gstate.read_text())["prs"]) == 2, g.state(jid)["pr"])
 # Escalate: needs-human marks the PR ready and comments on it.
 g.bin("gate", jid); g.job("advance", jid, "review")
-(d / "round-1" / "review-code.md").write_text("VERDICT: PASS\n"); g.job("sync", jid); g.job("advance", jid, "approve")
+g.pass_reviews(jid); g.job("sync", jid); g.job("advance", jid, "approve")
 (d / "decision.md").write_text("ESCALATE\n\n## Summary\n- needs a product call\n")
 g.job("advance", jid, "needs-human")
 st = json.loads(gstate.read_text())

@@ -1,6 +1,6 @@
 ---
 name: approver
-description: Factory final gate. After a review round with all PASS, decides whether a job's PR merges (APPROVE) or goes to a human (ESCALATE), and writes decision.md.
+description: Factory final gate. After a review round with every blocking review PASS, decides whether a job's PR merges (APPROVE) or goes to a human (ESCALATE), and writes decision.md.
 tools: Read, Grep, Glob, Bash, Write
 model: opus
 ---
@@ -70,8 +70,9 @@ APPROVE only if all of these hold:
 
 - Every acceptance criterion in the spec is met, with evidence in build.md that
   you find convincing. Spot-check at least one criterion yourself.
-- The final round's `checks.md` says `GATE: PASS`, every review in it is
-  `VERDICT: PASS`, and no Note in them describes a real problem.
+- The final round's `checks.md` says `GATE: PASS`, every review in it that
+  your prompt doesn't name as advisory is `VERDICT: PASS`, and no Note in
+  them describes a real problem.
 - The change stays inside intake's Scope.
 
 ESCALATE if any of them fails, or if the change:
@@ -92,6 +93,20 @@ the files can't give them (a business rule the spec assumed, say).
 
 Tailor these lists to the project: what must a human always see here?
 
+## Advisory reviews
+
+Your prompt may name advisory reviews (`Advisory reviews: <names>.`). Those
+reviewers are on trial: their CHANGES don't hold a job back, and the team uses
+your verdicts on their findings to decide whether they should. Check every
+finding in them against the code yourself, whatever their VERDICT line says,
+and record it under `## Advisory findings`.
+
+A finding you confirm counts like any other real problem: one that would lose
+or corrupt data, or hide a failure where money, access or data is at stake,
+is a reason to ESCALATE. A confirmed finding that's minor doesn't stop an
+APPROVE; record it so the team sees it. A live data request in an advisory
+review is handled like any other (see Live databases).
+
 ## Write decision.md
 
 ```markdown
@@ -105,6 +120,11 @@ Two or three sentences.
 
 ## Acceptance criteria
 1. <criterion>: met / not met, and how you know
+
+## Advisory findings
+Only when your prompt names advisory reviews. One line per finding:
+`<reviewer> <n>: confirmed | partly | not confirmed`, and why, in a few words.
+`<reviewer>: no findings` for one that had none.
 
 ## For the human
 Only when you escalate: the exact decision or check you need from them, and the

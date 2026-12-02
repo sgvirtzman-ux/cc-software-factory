@@ -61,11 +61,17 @@ class Factory:
         g = self.bin("gate", jid, ok=False)
         assert "GATE: PASS" in g.stdout, g.stdout + g.stderr
         self.job("advance", jid, "review")
-        (d / f"round-{self.state(jid)['round']}" / "review-code.md").write_text("VERDICT: PASS\n\n## Summary\n- fine\n")
+        self.pass_reviews(jid)
         self.job("sync", jid)
         self.job("advance", jid, "approve")
         (d / "decision.md").write_text("APPROVE\n\n## Summary\n- meets the spec\n\n## Why\nGood.\n")
         return jid
+
+    def pass_reviews(self, jid):
+        """Write VERDICT: PASS for every reviewer the job was routed to, in its current round."""
+        st = self.state(jid)
+        for r in st["agents"]["reviewers"]:
+            (self.dir(jid) / f"round-{st['round']}" / f"review-{r}.md").write_text("VERDICT: PASS\n\n## Summary\n- fine\n")
 
     def write_files(self, jid, files):
         """Replace the job's deliverables/ with {name: text}."""
@@ -95,7 +101,7 @@ class Factory:
         g = self.bin("gate", jid, ok=False)
         assert "GATE: PASS" in g.stdout, g.stdout + g.stderr
         self.job("advance", jid, "review")
-        (d / f"round-{self.state(jid)['round']}" / "review-code.md").write_text("VERDICT: PASS\n\n## Summary\n- fine\n")
+        self.pass_reviews(jid)
         self.job("sync", jid)
         self.job("advance", jid, "approve")
         (d / "decision.md").write_text("APPROVE\n\n## Summary\n- the scripts do what the spec asks\n\n## Why\nGood.\n")

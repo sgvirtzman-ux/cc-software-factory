@@ -111,6 +111,8 @@ Copy these files to the same paths in the project, unchanged:
 .claude/agents/reviewer-security.md
 .claude/agents/reviewer-ux.md
 .claude/agents/reviewer-ui.md
+.claude/agents/reviewer-silent-failures.md
+.claude/agents/reviewer-db.md
 .claude/agents/approver.md
 factory/config.json
 factory/checks.sh
@@ -293,8 +295,8 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
   was reopened. Leave it out to take only the author's and the operator's
   comments.
 - Leave `concurrency`, `max_rounds`, `routing`, `surface_reviewers`,
-  `release_splits_at_handoff` and `prices_usd_per_mtok` as they are unless the
-  user asks. `release_splits_at_handoff` (workspace, git mode) lists the risk
+  `deliverable_surfaces`, `advisory_reviewers`, `release_splits_at_handoff`
+  and `prices_usd_per_mtok` as they are unless the user asks. `release_splits_at_handoff` (workspace, git mode) lists the risk
   levels whose split-off tickets join the queue once the job's branch is ready
   for a PR, instead of waiting for it to merge; `[]` makes every one wait for
   the merge.
@@ -327,6 +329,11 @@ replies:
   rules, its payment and webhook code, where user input meets queries or HTML).
 - `reviewer-ui.md`: where the design tokens, theme and shared components live.
 - `reviewer-ux.md`: the kinds of users the app has.
+- `reviewer-silent-failures.md`: how the project reports errors (its logger,
+  error tracker, error types, and how handlers answer on failure).
+- `reviewer-db.md`: the database engine and version, where the schema and
+  migrations live, how migrations run on deploy, and the tables that are
+  large enough for locks and indexes to matter.
 - `approver.md`: what a human must always see in this project, added to the
   ESCALATE list.
 - `builder.md` and `reviewer-code.md`: under **Deliverable files**, the

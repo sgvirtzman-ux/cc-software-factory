@@ -319,6 +319,15 @@ def reviewers(job):
     return list(job["agents"]["reviewers"])
 
 
+def advisory(job):
+    """Routed reviewers whose CHANGES never send a job back or hold it from approval."""
+    return list((job["agents"] or {}).get("advisory", []))
+
+
+def blocking_changes(job):
+    return [r for r, v in job["reviews"].items() if v == "CHANGES" and r not in advisory(job)]
+
+
 # ---- Issue → issue.md ------------------------------------------------------
 
 
@@ -966,11 +975,11 @@ def advance(job, stage, force=False):
 
     elif old == "review":
         check_reviews_done(job)
-        changes = [r for r, v in job["reviews"].items() if v == "CHANGES"]
+        changes = blocking_changes(job)
         if stage == "approve":
             require(not changes, f"reviews want CHANGES: {', '.join(changes)}")
         else:
-            require(changes, "every review passed")
+            require(changes, "every blocking review passed" if advisory(job) else "every review passed")
             last = job["round"] >= job["round_limit"]
             require(last == (stage == "needs-human"),
                     f"round {job['round']} of {job['round_limit']}: go to {'needs-human' if last else 'build'}")
@@ -1609,7 +1618,8 @@ def main(argv):
         elif cmd == "sync" and len(args) == 1:
             job = sync(resolve(args[0]))
             save(job)
-            reviews = " ".join(f"{k}:{v}" for k, v in job["reviews"].items())
+            adv = advisory(job) if job["agents"] else []
+            reviews = " ".join(f"{k}:{v}" + ("(advisory)" if k in adv else "") for k, v in job["reviews"].items())
             print(f"{job['id']}: {job['stage']} round {job['round']} gate {job['gate'] or '-'} {reviews}".rstrip())
         elif cmd == "summary":
             cmd_summary(args)

@@ -170,15 +170,22 @@ gate's `round-<N-1>/checks.md`, the reviews in `round-<N-1>/`, or
 **review.** Spawn every reviewer in `job.json` `agents.reviewers` **in one
 message**, so they run in parallel: `subagent_type` `reviewer-<r>`, model from
 the same map, prompt `<header> Review round <N>.` plus the port for `ux` and
-`ui`. **WAIT FOR ALL.** Each time one finishes, run
+`ui`. **WAIT FOR ALL**, advisory reviewers included. Each time one finishes, run
 `factory/bin/job sync <id>` so the dashboard fills in. When every reviewer has
 finished:
 
-- all PASS: `factory/bin/job advance <id> approve`, then spawn `approver` with
-  `<header> PR: #<pr>. Final round: <N>.` (`PR: none.` when the job has no PR)
-- any CHANGES: `factory/bin/job advance <id> build` (or `needs-human` when it
-  refuses because this was the last round), then resume the builder:
-  `Round <N-1> reviews are in round-<N-1>/. Address every VERDICT: CHANGES, push, and update build.md for round <N>.`
+Reviewers listed in `job.json` `agents.advisory` (from `config.json`
+`advisory_reviewers`; `sync` marks them `(advisory)`) are on trial: their
+CHANGES never send a job back or hold it from approval. Below, `<advisory>` is
+`Advisory reviews: <names>.` when the job has any, and nothing otherwise.
+
+- every non-advisory review PASS: `factory/bin/job advance <id> approve`, then
+  spawn `approver` with `<header> PR: #<pr>. Final round: <N>. <advisory>`
+  (`PR: none.` when the job has no PR)
+- any non-advisory CHANGES: `factory/bin/job advance <id> build` (or
+  `needs-human` when it refuses because this was the last round), then resume
+  the builder:
+  `Round <N-1> reviews are in round-<N-1>/. Address every VERDICT: CHANGES, push, and update build.md for round <N>. <advisory>`
 
 **approve.** When the approver returns, read `decision.md`'s first line:
 
