@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Run the software factory on issues from GitHub or Jira. Use when the user types /factory run, /factory run <n>, or /factory followed by anything else (a question, feedback on a job, or a new feature). The session that runs it becomes the one orchestrator for every job.
+description: Run the software factory on issues from GitHub or Jira. Use when the user types /factory on its own (same as /factory run), /factory run, /factory run <n>, or /factory followed by anything else (a question, feedback on a job, or a new feature). The session that runs it becomes the one orchestrator for every job.
 ---
 
 # Factory
@@ -14,6 +14,7 @@ moves. When a script refuses, its message says why. Fix the cause or stop and
 tell the user; never work around it.
 
 ```
+/factory              same as /factory run
 /factory run          drain the queue: every open `factory` issue, `concurrency` at a time; also resumes
 /factory run <n>      run one issue now
 /factory <anything>   talk to the factory: ask about jobs, give feedback, file a feature
@@ -244,6 +245,8 @@ moves it to `delivered`. When the user says its files have run, run
 its PR or branch merges.
 
 ## /factory run
+
+`/factory` with nothing after it is this command: do exactly what follows.
 
 0. Start the dashboard: run `factory/bin/dashboard` with the Bash tool's
    `run_in_background`. It serves the board on 127.0.0.1 only and prints its
