@@ -160,7 +160,7 @@ round_trip = tracker.adf_to_text(tracker.md_to_adf("## Hi\n\nSome `code` and **b
 check("adf_to_text round trip", round_trip == "## Hi\n\nSome `code` and bold.\n\n- a\n- b", repr(round_trip))
 
 # Intake ACCEPT: the issue moves to In Progress and the worktree is made.
-ACCEPT = "DECISION: ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: no\n\n## Summary\n- fine\n\n## Scope\nBuild it.\n"
+ACCEPT = "DECISION: ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: no\n\n## Summary\n- fine\n\n## Scope\nBuild it.\n\n## Why\nIt fits the code.\n"
 desc = {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "x"}]}]}
 I["PROJ-4"] = {"summary": "Groomed work", "labels": ["factory"], "status": "Sprint Ready", "description": desc, "comments": []}
 I["PROJ-5"] = {"summary": "Ungroomed work", "labels": ["factory"], "status": "Open", "description": desc, "comments": []}
@@ -172,6 +172,9 @@ subprocess.run([str(repo / "factory/bin/route"), j4], env=env, check=True, captu
 r = run("advance", j4, "spec")
 check("ACCEPT: issue moved Sprint Ready -> In Progress", I["PROJ-4"]["status"] == "In Progress", I["PROJ-4"]["status"])
 check("ACCEPT: no warning, worktree created", "warning" not in r.stderr and (repo / ".worktrees" / j4).is_dir(), r.stderr)
+c = tracker.adf_to_text(I["PROJ-4"]["comments"][-1]["body"])
+check("ACCEPT: ticket gets the summary and scope, not the why",
+      "fine" in c and "Scope" in c and "Build it." in c and "It fits the code" not in c, c)
 r = run("queue")
 check("queue: In Progress job still resumes", f"resume\tPROJ-4\t{j4}\tspec" in r.stdout, r.stdout)
 w = t.on_merged({"issue": "PROJ-4", "pr": 10, "pr_url": "https://github.com/o/r/pull/10"}, "Merged in PR #10.")

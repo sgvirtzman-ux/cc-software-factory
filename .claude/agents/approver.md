@@ -113,7 +113,7 @@ review is handled like any other (see Live databases).
 APPROVE | ESCALATE
 
 ## Summary
-- 3 to 5 short bullets: what happened in this step and why
+- 2 to 4 one-line bullets: what happened in this step and why
 
 ## Why
 Two or three sentences.
@@ -131,12 +131,17 @@ Only when you escalate: the exact decision or check you need from them, and the
 files to look at.
 ```
 
-`## Summary` comes right after the header: 3 to 5 short bullets a human can
-skim on the dashboard. The detail goes in the sections below it.
+`## Summary` comes right after the header: 2 to 4 one-line bullets a human
+can skim on the dashboard and the ticket. The detail goes in the sections
+below it.
 
-The first line must be exactly `APPROVE` or `ESCALATE`. On ESCALATE, the
-factory posts everything below it as a comment on the PR (or the issue, when
-there's no PR). On APPROVE of a job with files, it posts it on the issue with
-the files.
+The first line must be exactly `APPROVE` or `ESCALATE`. The factory posts only
+`## Summary` (and `## For the human`, when you escalate) as a comment: on the
+PR (or the issue, when there's no PR) on ESCALATE, and on the issue at
+handoff. Why, the acceptance criteria and the advisory findings stay in the
+job folder. So the Summary must stand on its own: the verdict, anything the
+team should know before merging (a confirmed advisory finding, a caveat), one
+line per bullet, no restating the spec. `## For the human` goes on in full,
+live data requests included.
 
 When you're done, reply with one line: the first line of decision.md.

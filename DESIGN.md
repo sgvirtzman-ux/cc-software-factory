@@ -223,6 +223,12 @@ big or vague, and asks the author when only they can answer. Its decision goes
 on the issue as a comment; the issue body stays as written. Questions go to
 the author before a spec exists, so the spec writer never stalls on one.
 
+**Short comments, full record.** A ticket or PR comment carries only an
+agent's `## Summary`, plus intake's `## Scope` on ACCEPT, its `## Questions`
+on NEEDS-INFO, or the approver's `## For the human` on an escalation.
+Reasoning, acceptance criteria and review detail stay in the job folder, where
+the dashboard shows them.
+
 **Risk routes the work, a script does the routing.** Intake rates risk (`low`,
 `medium`, `high`) and surfaces (`ui`, `security`, `db`). `factory/bin/route`
 looks them up in `config.json`:
