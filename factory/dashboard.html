@@ -122,6 +122,12 @@
                 0 8px 24px -12px color-mix(in srgb, var(--human) 60%, transparent);
   }
   .card.done { opacity: .72; }
+  /* Done for done_compact_days: only the top row, the title and the links. */
+  .card.compact { padding: 8px 12px 7px; margin-bottom: 6px; }
+  .card.compact .feature {
+    margin-bottom: 3px; overflow: hidden;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  }
   /* Workspace mode: a stripe in the job's repo color down the card's left edge. */
   .card.has-repo::before {
     content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: var(--repo);
@@ -345,6 +351,8 @@ const COLUMNS = [
   { label: 'Done', who: 'merged · delivered · rejected', stages: ['merged', 'delivered', 'rejected'], cls: 'merged-col' },
 ]
 const STAGES = new Set(COLUMNS.flatMap((c) => c.stages))
+const DONE = new Set(['merged', 'delivered', 'rejected'])
+const DAY_MS = 86400000
 const LIVE = new Set(['intake', 'spec', 'build', 'gate', 'review', 'approve', 'merging'])
 const SHORT = { code: 'code', ux: 'ux', ui: 'ui', security: 'sec' }
 
@@ -354,13 +362,25 @@ const SHORT = { code: 'code', ux: 'ux', ui: 'ui', security: 'sec' }
 const REPO_COLORS = ['#6c9eff', '#ff79c6', '#f1fa8c', '#2dd4bf', '#a3e635', '#a78bfa', '#7dd3fc', '#fda4af']
 let repoColors = new Map()
 
-async function loadRepoColors() {
-  let repos
-  try { repos = JSON.parse(await fetchText('config.json')).repos } catch { return } // keep the last ones
-  repoColors = new Map(Object.entries(repos || {}).map(([name, r], n) => {
+// config.json `done_compact_days` and `done_hide_days`: how long a finished job
+// shows in full, then compact, before it leaves the board. Missing or null: never.
+let doneDays = { compact: null, hide: null }
+const days = (v) => typeof v === 'number' && v >= 0 ? v : null
+
+async function loadConfig() {
+  let config
+  try { config = JSON.parse(await fetchText('config.json')) } catch { return } // keep the last ones
+  repoColors = new Map(Object.entries(config.repos || {}).map(([name, r], n) => {
     const own = typeof r?.color === 'string' && CSS.supports('color', r.color) ? r.color : null
     return [name, own || REPO_COLORS[n] || hashColor(name)]
   }))
+  doneDays = { compact: days(config.done_compact_days), hide: days(config.done_hide_days) }
+}
+
+// Days since a finished job ended; null for a job that isn't in Done.
+function doneAge(job) {
+  if (!DONE.has(job.stage) || !job.ended) return null
+  return (Date.now() - new Date(job.ended)) / DAY_MS
 }
 
 function hashColor(name) {
@@ -450,10 +470,10 @@ function links(job) {
   return out.join('')
 }
 
-function card(job, rounds) {
+function card(job, rounds, compact) {
   const live = LIVE.has(job.stage)
   const human = job.stage === 'needs-human' || job.stage === 'handoff'
-  const done = job.stage === 'merged' || job.stage === 'delivered' || job.stage === 'rejected'
+  const done = DONE.has(job.stage)
   const kind = job.deliverable || 'code'
   const [num, ...slug] = job.id.split('-')
   const flag = job.stage === 'handoff'
@@ -476,7 +496,7 @@ function card(job, rounds) {
     `<span>${elapsed(job)}</span>`,
   ].join('')
   return `
-    <article class="card ${live ? 'live' : ''} ${human ? 'human' : ''} ${done ? 'done' : ''} ${job.repo ? 'has-repo' : ''} ${job.stage}"
+    <article class="card ${live ? 'live' : ''} ${human ? 'human' : ''} ${done ? 'done' : ''} ${compact ? 'compact' : ''} ${job.repo ? 'has-repo' : ''} ${job.stage}"
              data-job="${esc(job.id)}" tabindex="0"${repoStyle(job)}>
       <div class="card-top">
         ${live ? '<span class="pulse" aria-label="running"></span>' : ''}
@@ -485,8 +505,8 @@ function card(job, rounds) {
       </div>
       <p class="feature">${esc(job.title)}</p>
       <div class="links">${links(job)}</div>
-      ${rounds.length ? `<div class="rounds">${rounds.join('')}</div>` : ''}
-      <div class="meta">${meta}</div>
+      ${compact ? '' : `${rounds.length ? `<div class="rounds">${rounds.join('')}</div>` : ''}
+      <div class="meta">${meta}</div>`}
       ${human ? `<div class="hint">${job.stage === 'handoff' && kind === 'files' ? 'run the files on the ticket, then close it<br>'
         : job.stage === 'handoff' && kind === 'both' ? `run the files, then merge ${job.pr ? `PR #${job.pr}` : esc(job.branch)}<br>`
         : job.stage === 'handoff' ? `open a PR from ${esc(job.branch)} and merge it<br>`
@@ -497,12 +517,21 @@ function card(job, rounds) {
 async function render() {
   const problems = []
   const cards = new Map(COLUMNS.map((c) => [c, []]))
+  let hidden = 0
   for (const job of jobs) {
     if (!STAGES.has(job.stage)) { problems.push(`Job ${job.id} has unknown stage "${job.stage}"`); continue }
+    const age = doneAge(job)
+    if (age !== null && doneDays.hide !== null && age >= doneDays.hide) { hidden++; continue }
+    const compact = age !== null && doneDays.compact !== null && age >= doneDays.compact
     const rounds = []
-    for (let n = 1; n <= job.round; n++) rounds.push(roundRow(job, n, await roundVerdicts(job, n)))
-    cards.get(COLUMNS.find((c) => c.stages.includes(job.stage))).push(card(job, rounds))
+    if (!compact) for (let n = 1; n <= job.round; n++) rounds.push(roundRow(job, n, await roundVerdicts(job, n)))
+    cards.get(COLUMNS.find((c) => c.stages.includes(job.stage))).push(card(job, rounds, compact))
   }
+  // Say what left the board, so a short Done column doesn't read as lost jobs.
+  const hiddenNote = hidden
+    ? `<div class="empty" title="done_hide_days in factory/config.json; the job folders are still in factory/jobs/">`
+      + `${hidden} finished over ${doneDays.hide}d ago, hidden</div>`
+    : ''
   // Newest first within a column.
   const html = COLUMNS.map((c) => `
     <section class="col ${c.cls || ''}">
@@ -510,7 +539,8 @@ async function render() {
         <h2>${c.label}</h2><span class="who">${c.who}</span>
         <span class="count">${cards.get(c).length || ''}</span>
       </div>
-      ${cards.get(c).reverse().join('') || '<div class="empty">—</div>'}
+      ${cards.get(c).reverse().join('') || (c.stages.includes('merged') && hidden ? '' : '<div class="empty">—</div>')}
+      ${c.stages.includes('merged') ? hiddenNote : ''}
     </section>`).join('')
   const banner = problems.map((p) => `<div class="banner">${esc(p)}</div>`).join('')
   if (html + banner !== lastRender) {
@@ -526,7 +556,7 @@ async function render() {
 async function poll() {
   const status = $('status')
   try {
-    ;[jobs] = await Promise.all([loadJobs(), loadRepoColors()])
+    ;[jobs] = await Promise.all([loadJobs(), loadConfig()])
     await render()
     if (openJobId) await refreshDrawer()
     status.className = 'status'

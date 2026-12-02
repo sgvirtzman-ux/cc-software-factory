@@ -281,8 +281,17 @@ your network; `dashboard_port` in `config.json` changes the port. Opened
 straight from disk, the page can't read the jobs and says so. Each job is a card with its issue
 and PR, a row of gate and review chips per round, its risk, cost and
 time. Click a card to read every file the job wrote; each one opens with a
-short summary of what happened in that step. To see the example
-jobs, copy `examples/jobs/` to `factory/jobs/` first.
+short summary of what happened in that step.
+
+Finished jobs don't pile up in Done forever. `done_compact_days` in
+`config.json` (default 3) shrinks a card to its top row, title and links that
+many days after the job ended, and `done_hide_days` (default 30) takes it off
+the board, with a count of hidden jobs at the foot of the column. Hiding only
+affects the board: the job's folder stays in `factory/jobs/` and its cost
+still counts in the total. Set either to `null` to turn it off.
+
+To see the example jobs, copy `examples/jobs/` to `factory/jobs/` first. They
+ended in October 2026, so set `done_hide_days` to `null` to see the finished ones.
 
 Cost is the API-equivalent price of each job's agents, read from Claude Code's
 transcripts. On a subscription plan it shows where the spend goes, not what

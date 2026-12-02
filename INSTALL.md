@@ -209,6 +209,9 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
 - `ports`: move `base` if the project already uses ports 5100–5199.
 - `dashboard_port`: move it from 8000 if something on this machine already
   uses that port.
+- `done_compact_days`, `done_hide_days`: days after a job finishes before its
+  Done card shrinks to its top row, title and links, then leaves the board.
+  `null` turns either off. Hidden jobs keep their folders in `factory/jobs/`.
 - `tracker`: leave `{ "type": "github" }` for GitHub Issues. For Jira, replace
   it with:
 
