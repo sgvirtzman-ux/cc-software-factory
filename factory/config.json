@@ -33,7 +33,7 @@
   ],
   "ports": { "base": 5100, "step": 10 },
   "dashboard_port": 8000,
-  "done_compact_days": 2,
+  "done_compact_days": 3,
   "done_hide_days": 7,
   "prices_usd_per_mtok": {
     "claude-fable-5-2":  { "input": 8.0,  "output": 40.0, "cache_write_5m": 10.0, "cache_write_1h": 16.0, "cache_read": 0.20 },
