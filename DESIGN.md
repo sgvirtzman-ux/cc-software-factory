@@ -227,8 +227,7 @@ the author before a spec exists, so the spec writer never stalls on one.
 agent's `## Summary`, plus intake's `## Scope` on ACCEPT, its `## Questions`
 on NEEDS-INFO, or the approver's `## For the human` on an escalation.
 Reasoning, acceptance criteria and review detail stay in the job folder, where
-the dashboard shows them. The agents write those files tight too: one-line
-bullets, no restating what another file already says.
+the dashboard shows them.
 
 **Risk routes the work, a script does the routing.** Intake rates risk (`low`,
 `medium`, `high`) and surfaces (`ui`, `security`, `db`). `factory/bin/route`

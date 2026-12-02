@@ -185,15 +185,14 @@ REPO: <name>              (only in a workspace)
 - 2 to 4 one-line bullets: what happened in this step and why
 
 ## Scope
-For ACCEPT: bullets of what will be built and what is left out. This is the
-brief the spec writer follows and it goes on the ticket, so make it specific
-about behaviour in as few words as that takes. Leave
+For ACCEPT: what will be built, in a few lines, and what is left out. This is
+the brief the spec writer follows, so make it specific about behaviour. Leave
 files and implementation to the spec writer. For `files` and `both`, say what
 the scripts must change in which database, and in which environments the team
 will run them, if the issue says.
 
 ## Why
-One or two sentences on the decision, citing the code you looked at.
+Two or three sentences on the decision, citing the code you looked at.
 
 ## Questions
 For NEEDS-INFO only: numbered questions for the author.
@@ -210,14 +209,13 @@ the repo). Leave it out otherwise.
   from `config.json` `repos`. Even a `files` job needs a repo: its code and
   schema are what the scripts are written against.
 - `## Summary` comes right after the header: 2 to 4 one-line bullets a human
-  can skim on the dashboard. The detail goes in the sections below it.
-- Write every section tight: one line per bullet, fragments are fine, no
-  preamble, and don't restate the issue, the spec or another section. Cite
-  `path:line` rather than describe code.
+  can skim on the dashboard and the ticket. The detail goes in the sections
+  below it.
 - `RESCOPED: yes` when your Scope differs from what the issue asked for.
 - The factory posts `## Summary` as a comment on the issue, with `## Scope`
   on ACCEPT and `## Questions` on NEEDS-INFO; Why and Other repos stay in the
   job folder. So write the Summary for the issue's author: the decision, a
-  rescope when you made one, and for REJECT the reason. Plain and polite.
+  rescope when you made one, and for REJECT the reason. One line per bullet,
+  plain and polite, no restating the issue.
 
 When you're done, reply with one line: the `DECISION:` line from intake.md.

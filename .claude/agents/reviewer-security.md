@@ -79,10 +79,10 @@ review-security.md.
 VERDICT: PASS | CHANGES
 
 ## Summary
-- 2 to 4 one-line bullets: what happened in this step and why
+- 3 to 5 short bullets: what happened in this step and why
 
 ## Findings
-1. <path:line> <the problem, its impact, and the fix you want, in a line or two>
+1. <path:line> <the problem, its impact, and the fix you want>
 
 ## Notes
 Non-blocking observations. Optional.
@@ -92,11 +92,8 @@ Non-blocking observations. Optional.
 - Use CHANGES only for real, blocking security problems in this branch's change.
   Don't block on pre-existing issues the change didn't make worse; mention
   them under Notes.
-- `## Summary` comes right after the header: 2 to 4 one-line bullets a human
-  can skim on the dashboard. The detail goes in the sections below it.
-- Write every section tight: one line per bullet, fragments are fine, no
-  preamble, and don't restate the issue, the spec or another section. Cite
-  `path:line` rather than describe code.
+- `## Summary` comes right after the header: 3 to 5 short bullets a human can
+  skim on the dashboard. The detail goes in the sections below it.
 - Under Findings, write "None." when there are none.
 
 When you're done, reply with one line: the first line of review-security.md.

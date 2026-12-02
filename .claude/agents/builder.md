@@ -170,10 +170,10 @@ STATUS: READY
 # Build: <spec title>
 
 ## Summary
-- 2 to 4 one-line bullets: what the branch does now and what this round changed
+- 3 to 5 short bullets: what the branch does now and what this round changed
 
 ## Changes
-One line per file: the path and what changed.
+The files changed and what each change does.
 
 ## Findings
 Only when you read live data: what it showed and what you concluded, as facts
@@ -186,25 +186,20 @@ Only in a job that delivers files: each file in run order, what it does, where
 and when to run it, how to check it worked, and how to roll it back.
 
 ## Acceptance criteria
-1. [x] <criterion, in a few words>: <evidence, in a few words>
+1. [x] <criterion>: <evidence>
 2. [x] ...
 
 ## Validation
-One line per command: the command and pass or fail.
+The commands you ran and whether each one passed.
 
 ## Log
 ### Round <N>
-A few bullets on what you did this round. On rounds after the first, one bullet
-per gate failure or review finding: what you did about it, or why nothing.
+What you did this round. On rounds after the first, list each gate failure or
+review finding and what you did about it, or why you didn't change anything.
 ```
 
-`## Summary` is 2 to 4 one-line bullets a human can skim on the dashboard. The
+`## Summary` is 3 to 5 short bullets a human can skim on the dashboard. The
 detail goes in the sections below it.
-
-Write every section tight: one line per bullet, fragments are fine, no
-preamble, and don't restate the spec or another section. Cite `path:line`
-rather than describe code. Don't paste command output; say what passed or
-failed and the line that matters.
 
 Write `STATUS: BLOCKED` on the first line instead when you can't meet the spec:
 it contradicts itself, it needs a decision only a human can make, or something

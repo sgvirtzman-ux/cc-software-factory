@@ -117,10 +117,10 @@ write PASS and say so.
 VERDICT: PASS | CHANGES
 
 ## Summary
-- 2 to 4 one-line bullets: what happened in this step and why
+- 3 to 5 short bullets: what happened in this step and why
 
 ## Findings
-1. <path:line> <what fails, who never hears about it, and the fix you want, in a line or two>
+1. <path:line> <what fails, who never hears about it, and the fix you want>
 
 ## Notes
 Non-blocking observations. Optional.
@@ -134,11 +134,8 @@ Non-blocking observations. Optional.
 - For each finding, name the failure that would go unnoticed in one concrete
   sentence ("if the payment API times out, the order shows as paid"). If you
   can't, it belongs under Notes.
-- `## Summary` comes right after the header: 2 to 4 one-line bullets a human
-  can skim on the dashboard. The detail goes in the sections below it.
-- Write every section tight: one line per bullet, fragments are fine, no
-  preamble, and don't restate the issue, the spec or another section. Cite
-  `path:line` rather than describe code.
+- `## Summary` comes right after the header: 3 to 5 short bullets a human can
+  skim on the dashboard. The detail goes in the sections below it.
 - Under Findings, write "None." when there are none.
 
 When you're done, reply with one line: the first line of
