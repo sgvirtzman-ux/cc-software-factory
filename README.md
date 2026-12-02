@@ -285,7 +285,7 @@ short summary of what happened in that step.
 
 Finished jobs don't pile up in Done forever. `done_compact_days` in
 `config.json` (default 3) shrinks a card to its top row, title and links that
-many days after the job ended, and `done_hide_days` (default 30) takes it off
+many days after the job ended, and `done_hide_days` (default 7) takes it off
 the board, with a count of hidden jobs at the foot of the column. Hiding only
 affects the board: the job's folder stays in `factory/jobs/` and its cost
 still counts in the total. Set either to `null` to turn it off.
