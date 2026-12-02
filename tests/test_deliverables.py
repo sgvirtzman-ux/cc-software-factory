@@ -108,7 +108,7 @@ check("feedback --from-issue: back to build, round 2, label off",
       s["stage"] == "build" and s["round"] == 2 and "factory:ready-to-run" not in I["PROJ-31"]["labels"], s)
 f.write_files(j31, dict(SQL, **{"02-regions.csv": "id,region\n1,west\n"}))
 f.job("advance", j31, "gate"); f.bin("gate", j31); f.job("advance", j31, "review")
-(f.dir(j31) / "round-2" / "review-code.md").write_text("VERDICT: PASS\n\n## Summary\n- fine\n")
+f.pass_reviews(j31)
 f.job("sync", j31); f.job("advance", j31, "approve")
 (f.dir(j31) / "decision.md").write_text("APPROVE\n\n## Summary\n- batched now\n")
 f.job("merge", j31)

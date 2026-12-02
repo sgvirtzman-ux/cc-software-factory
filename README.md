@@ -70,7 +70,8 @@ builder (opus) → commits, pushes (GitHub: the factory opens a draft PR)
         ▼            ▲
 gate (script) ─FAIL──┤  factory/checks.sh; no reviewer runs on a failing build
         ▼ PASS       │
-reviewers ─CHANGES───┘  code (sonnet | opus), + ux & ui on UI changes, + security
+reviewers ─CHANGES───┘  code (sonnet | opus), + ux & ui on UI changes, + security,
+        │                + silent-failures (medium/high risk) and db (advisory, on trial)
         ▼ all PASS
 approver (opus) ── APPROVE  → sync with main, gate again, then
                 │              GitHub: gh pr merge
@@ -122,6 +123,8 @@ its author, tell the factory to reject it.
     reviewer-security.md      routed   only when intake flags `security`
     reviewer-ux.md            routed   only when intake flags `ui`
     reviewer-ui.md            routed   only when intake flags `ui`
+    reviewer-silent-failures.md routed swallowed errors, hidden failures; medium and high risk
+    reviewer-db.md            routed   schema, migrations, queries, data fixes; `db` or files jobs
     approver.md               opus     APPROVE or ESCALATE
 factory/
   config.json                 concurrency, rounds, labels, routing, protected paths, prices
@@ -146,8 +149,12 @@ DESIGN.md                     how it works and why
 ```
 
 [`DESIGN.md`](DESIGN.md) explains each decision. "routed" means the model comes
-from `factory/config.json`: `routing` picks the code reviewer's per risk, and
-`surface_reviewers` picks the UX, UI and security reviewers'.
+from `factory/config.json`: `routing` picks the code and silent-failure
+reviewers' per risk, and `surface_reviewers` picks the UX, UI, security and db
+reviewers'. Reviewers in `advisory_reviewers` are on trial: they review every
+round, but their CHANGES don't send a job back or block approval, and the
+approver records whether each of their findings held up. Take a reviewer off
+that list to give it a veto.
 
 ## One repo or a workspace of many
 

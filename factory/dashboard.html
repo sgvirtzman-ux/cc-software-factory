@@ -165,6 +165,7 @@
   }
   .rounds { margin-top: 10px; display: grid; gap: 5px; }
   .round { display: flex; align-items: center; gap: 4px; }
+  .round .cells { flex: 1; display: flex; flex-wrap: wrap; gap: 4px; }
   .round .r { font-family: var(--mono); font-size: 10px; color: var(--faint); width: 20px; }
   .chip {
     flex: 1; text-align: center; font-family: var(--mono); font-size: 10px;
@@ -180,6 +181,9 @@
     background: color-mix(in srgb, var(--changes) 16%, transparent);
   }
   .chip.bad { border: 1px solid var(--human); color: var(--human); }
+  /* Advisory reviewers are on trial: their CHANGES don't block, so they read as an outline, not a fill. */
+  .chip.adv.PASS { background: transparent; border: 1px dashed var(--pass); }
+  .chip.adv.CHANGES { background: transparent; border: 1px dashed var(--changes); }
   .hint {
     margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line);
     font-family: var(--mono); font-size: 10.5px; color: var(--muted); line-height: 1.6;
@@ -354,7 +358,7 @@ const STAGES = new Set(COLUMNS.flatMap((c) => c.stages))
 const DONE = new Set(['merged', 'delivered', 'rejected'])
 const DAY_MS = 86400000
 const LIVE = new Set(['intake', 'spec', 'build', 'gate', 'review', 'approve', 'merging'])
-const SHORT = { code: 'code', ux: 'ux', ui: 'ui', security: 'sec' }
+const SHORT = { code: 'code', ux: 'ux', ui: 'ui', security: 'sec', 'silent-failures': 'err', db: 'db' }
 
 // Workspace mode: each repo gets a color, in config.json `repos` order unless
 // the repo sets its own `color`, so cards from different repos tell apart at a
@@ -447,11 +451,13 @@ function roundRow(job, n, v) {
   const current = n === job.round
   const cells = [chip('gate', v.gate, current && job.stage === 'gate', 'gate', 'gate')]
   if (v.gate === 'PASS') {
+    const advisory = new Set(job.agents.advisory || [])
     for (const r of Object.keys(job.agents.reviewers)) {
-      cells.push(chip(SHORT[r] || r, v.reviews[r], current && job.stage === 'review', r))
+      const adv = advisory.has(r)
+      cells.push(chip(SHORT[r] || r, v.reviews[r], current && job.stage === 'review', adv ? `${r} (advisory)` : r, adv ? 'adv' : ''))
     }
   }
-  return `<div class="round"><span class="r">R${n}</span>${cells.join('')}</div>`
+  return `<div class="round"><span class="r">R${n}</span><span class="cells">${cells.join('')}</span></div>`
 }
 
 function elapsed(job) {
@@ -612,7 +618,7 @@ const DATA = /\.(sql|csv|tsv|json|txt)$/i
 const isDeliverable = (path) => /^deliverables\/[^/]+$/.test(path) && DATA.test(path)
 
 const ORDER = ['issue.md', 'intake.md', 'spec.md', 'build.md', 'decision.md', 'rejection.md']
-const ROUND_ORDER = ['checks', 'review-code', 'review-security', 'review-ux', 'review-ui', 'merge-checks']
+const ROUND_ORDER = ['checks', 'review-code', 'review-security', 'review-db', 'review-silent-failures', 'review-ux', 'review-ui', 'merge-checks']
 
 function fileRank(path) {
   if (ORDER.includes(path)) return [0, ORDER.indexOf(path), path]

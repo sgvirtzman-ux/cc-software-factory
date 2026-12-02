@@ -166,14 +166,17 @@ For ACCEPT, rate:
   money, auth, migrations, concurrency, or anything hard to undo).
 - **Surfaces**: `ui` if a user will see the change on a page or screen,
   `security` if it touches auth, permissions, user input reaching queries,
-  shells or HTML, secrets, or payments. Both, or `none`.
+  shells or HTML, secrets, or payments, `db` if it changes a database
+  schema or migration, adds or changes queries, models or other data access
+  code, or changes data. Any combination, or `none`. A `files` or `both`
+  job always gets the `db` reviewers, whether or not you list it.
 
 ## Write intake.md
 
 ```markdown
 DECISION: ACCEPT | NEEDS-INFO | REJECT
 RISK: low | medium | high
-SURFACES: ui, security | ui | security | none
+SURFACES: <any of ui, security, db, comma-separated> | none
 RESCOPED: yes | no
 DELIVERABLE: code | files | both
 REPO: <name>              (only in a workspace)

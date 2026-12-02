@@ -39,7 +39,8 @@ worktree           → the job's branch (factory/<job-id> by default) from origi
 spec-writer (opus) → spec.md
 builder            → commits and pushes; on GitHub the factory opens the draft PR
 gate (script)      → checks.sh; FAIL → builder gets the log, no reviewers spawned
-reviewers (routed) → parallel, WAIT FOR ALL; CHANGES → builder → gate → reviewers (max rounds)
+reviewers (routed) → parallel, WAIT FOR ALL; CHANGES → builder → gate → reviewers (max rounds);
+                     advisory reviewers' CHANGES don't send the job back
 approver (opus)    → APPROVE: sync origin/main, gate, then gh pr merge (github)
                               or push and hand the branch to the team (git)
                      ESCALATE: PR ready, decision as PR comment, label factory:needs-human
@@ -214,7 +215,7 @@ to `concurrency` jobs and spawns every agent as a background subagent. There
 are no per-job orchestrators to coordinate. Its context stays small because
 agents reply with one line and the scripts print one line; the detail lives in
 files the next agent reads. Claude Code allows 20 concurrent subagents per
-session by default, which covers three jobs with four reviewers each.
+session by default, which covers three jobs with six reviewers each.
 
 **Fable at the door, once.** Intake is the only Fable call per job. It decides
 whether the issue is worth building, rewrites the scope when the issue is too
@@ -223,22 +224,38 @@ on the issue as a comment; the issue body stays as written. Questions go to
 the author before a spec exists, so the spec writer never stalls on one.
 
 **Risk routes the work, a script does the routing.** Intake rates risk (`low`,
-`medium`, `high`) and surfaces (`ui`, `security`). `factory/bin/route` looks
-them up in `config.json`:
+`medium`, `high`) and surfaces (`ui`, `security`, `db`). `factory/bin/route`
+looks them up in `config.json`:
 
-| | code review | ux | ui | security |
-|---|---|---|---|---|
-| low | Sonnet | | | |
-| medium | Sonnet | | | |
-| high | Opus | | | |
-| + `ui` surface | | Sonnet | Sonnet | |
-| + `security` surface | | | | Opus |
+| | code review | silent failures | ux | ui | security | db |
+|---|---|---|---|---|---|---|
+| low | Sonnet | | | | | |
+| medium | Sonnet | Sonnet | | | | |
+| high | Opus | Sonnet | | | | |
+| + `ui` surface | | | Sonnet | Sonnet | | |
+| + `security` surface | | | | | Opus | |
+| + `db` surface | | | | | | Opus |
+
+A job that delivers files (`files` or `both`) always gets the `db` surface
+(`deliverable_surfaces`), whatever intake wrote: the scripts it hands over run
+against live data.
 
 The builder always runs on Opus.
 
 A low-risk change with no UI runs one Sonnet reviewer. Routing is visible in
 one file and changes without touching a prompt: the reviewers' frontmatter
 names no model, so config can't be contradicted by a stale default.
+
+**New reviewers start on trial.** Every reviewer is a veto: the approver wants
+every review PASS, so each one added makes a clean round less likely and sends
+more jobs to a human. A reviewer in `advisory_reviewers` (silent-failures and
+db, to start) reviews every round and the round waits for it, but its CHANGES
+neither send the job back nor block approval. The builder fixes its findings
+only when the fix is small and in scope. The approver checks each finding
+against the code and records it under `## Advisory findings` as confirmed,
+partly or not, and still escalates for a confirmed one that would lose data or
+hide a failure where money, access or data is at stake. Those records are the
+evidence for taking a reviewer off the list and giving it a veto.
 
 **Scripts decide whether it works.** The gate runs `checks.sh` before any
 reviewer is spawned, and again after syncing with `main` before the merge.

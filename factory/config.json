@@ -15,13 +15,16 @@
   },
   "routing": {
     "low":    { "code": "sonnet" },
-    "medium": { "code": "sonnet" },
-    "high":   { "code": "opus" }
+    "medium": { "code": "sonnet", "silent-failures": "sonnet" },
+    "high":   { "code": "opus", "silent-failures": "sonnet" }
   },
   "surface_reviewers": {
     "ui": { "ux": "sonnet", "ui": "sonnet" },
-    "security": { "security": "opus" }
+    "security": { "security": "opus" },
+    "db": { "db": "opus" }
   },
+  "deliverable_surfaces": { "files": ["db"], "both": ["db"] },
+  "advisory_reviewers": ["silent-failures", "db"],
   "deliverables": {
     "types": [".sql", ".csv", ".tsv", ".json", ".txt"],
     "max_bytes": 10000000,

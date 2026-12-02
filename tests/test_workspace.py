@@ -57,6 +57,10 @@ def route(jid):
     assert r.returncode == 0, r.stderr
 def st(jid): return json.loads((wsroot / "factory/jobs" / jid / "job.json").read_text())
 def jd(jid): return wsroot / "factory/jobs" / jid
+def pass_reviews(jid):
+    """VERDICT: PASS from every reviewer the job was routed to, in its current round."""
+    for r in st(jid)["agents"]["reviewers"]:
+        (jd(jid) / f"round-{st(jid)['round']}/review-{r}.md").write_text("VERDICT: PASS\n")
 desc = {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "x"}]}]}
 def ticket(n, title, labels=("factory",)):
     I[f"PROJ-{n}"] = {"summary": title, "labels": list(labels), "status": "Sprint Ready", "description": desc, "comments": []}
@@ -114,7 +118,7 @@ r = gate(j1)
 check("repo-b's checks script really has CRLF endings", b"\r\n" in crlf.read_bytes())
 check("gate PASS with repo-b's checks (CRLF script)", r.returncode == 0 and "GATE: PASS" in r.stdout
       and "checked repo-b" in (jd(j1) / "round-1/checks.log").read_text(), r.stdout + r.stderr)
-job("advance", j1, "review"); (jd(j1) / "round-1/review-code.md").write_text("VERDICT: PASS\n"); job("sync", j1)
+job("advance", j1, "review"); pass_reviews(j1); job("sync", j1)
 job("advance", j1, "approve"); (jd(j1) / "decision.md").write_text("APPROVE\n\n## Summary\n- good\n")
 r = job("merge", j1)
 c = adf_to_text(I["PROJ-1"]["comments"][-1]["body"])
@@ -275,7 +279,7 @@ fj.STATE["create_status"] = "Open"
 def to_handoff(jid, filename):
     build(jid, filename)
     assert gate(jid).returncode == 0
-    job("advance", jid, "review"); (jd(jid) / f"round-{st(jid)['round']}/review-code.md").write_text("VERDICT: PASS\n")
+    job("advance", jid, "review"); pass_reviews(jid)
     job("sync", jid); job("advance", jid, "approve")
     (jd(jid) / "decision.md").write_text("APPROVE\n\n## Summary\n- good\n")
     r = job("merge", jid)

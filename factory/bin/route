@@ -11,9 +11,15 @@ __doc__ = """Map intake's risk and surfaces to the job's agent set.
 
 Usage: route <job-id>
 
-Reads `risk` and `surfaces` from intake.md (through job.json), looks them up in
-config.json's `routing` and `surface_reviewers` tables, and records the result
-in job.json with `job agents`. Prints the agent set.
+Reads `risk`, `surfaces` and `deliverable` from intake.md (through job.json),
+looks them up in config.json's `routing` and `surface_reviewers` tables, and
+records the result in job.json with `job agents`. Prints the agent set.
+
+`deliverable_surfaces` adds surfaces by deliverable, whatever intake wrote: a
+job that delivers SQL or data files always gets the reviewers for them.
+Routed reviewers named in `advisory_reviewers` are recorded as advisory: they
+review every round, but their CHANGES never send the job back or hold it from
+approval.
 """
 
 import json
@@ -50,16 +56,24 @@ def main(argv):
     risk = CONFIG["routing"].get(intake["risk"]) or die(
         f"risk {intake['risk']!r} isn't in config.json routing ({', '.join(CONFIG['routing'])})")
     reviewers = dict(risk)
-    for surface in intake["surfaces"]:
+    surfaces = list(intake["surfaces"])
+    for surface in CONFIG.get("deliverable_surfaces", {}).get(intake.get("deliverable", "code"), []):
+        if surface not in surfaces:
+            surfaces.append(surface)
+    for surface in surfaces:
         extra = CONFIG["surface_reviewers"].get(surface)
         if extra is None:
             die(f"surface {surface!r} isn't in config.json surface_reviewers ({', '.join(CONFIG['surface_reviewers'])})")
         reviewers.update(extra)
     agents = {"reviewers": reviewers}
+    advisory = [r for r in reviewers if r in CONFIG.get("advisory_reviewers", [])]
+    if advisory:
+        agents["advisory"] = advisory
     res = subprocess.run([sys.executable, job_bin, "agents", job_id, json.dumps(agents)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode != 0:
         die(res.stderr.strip())
-    print(f"{job_id}: reviewers " + ", ".join(f"{k} {v}" for k, v in reviewers.items()))
+    print(f"{job_id}: reviewers " + ", ".join(f"{k} {v}" + (" (advisory)" if k in advisory else "")
+                                               for k, v in reviewers.items()))
 
 
 if __name__ == "__main__":
