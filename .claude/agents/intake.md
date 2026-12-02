@@ -211,7 +211,10 @@ the repo). Leave it out otherwise.
 - `## Summary` comes right after the header: 3 to 5 short bullets a human can
   skim on the dashboard. The detail goes in the sections below it.
 - `RESCOPED: yes` when your Scope differs from what the issue asked for.
-- The factory posts everything below the header as a comment on the issue, so
-  write it for the issue's author: plain, short, and polite.
+- The factory posts only `## Summary` (and, for NEEDS-INFO, `## Questions`)
+  as a comment on the issue; the other sections stay in the job folder. So the
+  Summary must stand on its own for the issue's author: the decision, what
+  will and won't be built (say so when you rescoped), and for REJECT the
+  reason. One line per bullet, plain and polite, no restating the issue.
 
 When you're done, reply with one line: the `DECISION:` line from intake.md.
