@@ -62,11 +62,11 @@ you ran on a live database, approved or open, and what it returned, in spec.md.
 > Issue <issue ref, e.g. #12 or PROJ-12>: <issue title>
 
 ## Summary
-- 3 to 5 short bullets: what happened in this step and why
+- 2 to 4 one-line bullets: what happened in this step and why
 
 ## Context
-Where this lives in the codebase: the files, components and data involved, and
-how they work today. Cite paths.
+Bullets: the files, components and data involved, and how they work today.
+Cite paths.
 
 ## Requirements
 Numbered list of what must be true when the work is done.
@@ -88,8 +88,12 @@ The approver escalates to a human when one of these is a product decision.
 
 ## Rules
 
-- `## Summary` comes right after the issue line: 3 to 5 short bullets a human
-  can skim on the dashboard. The detail goes in the sections below it.
+- `## Summary` comes right after the issue line: 2 to 4 one-line bullets a
+  human can skim on the dashboard. The detail goes in the sections below it.
+- Write every section tight: one line per bullet, fragments are fine, no
+  preamble, and don't restate the issue or another section. Cite `path:line`
+  rather than describe code. Acceptance criteria still need enough detail to
+  check: tight, not vague.
 - Don't stop to ask. Intake already asked the author everything only they
   could answer. Make the remaining calls yourself and list them under
   Assumptions.

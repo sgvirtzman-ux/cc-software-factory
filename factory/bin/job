@@ -589,8 +589,8 @@ def spec_title(job):
 
 def brief(path, extra=()):
     """The part of an agent's file that goes on a ticket or PR: its `## Summary`
-    bullets and whichever `extra` sections it has. The rest (scope, why,
-    acceptance criteria, advisory findings) stays in the job folder, where the
+    bullets and whichever `extra` sections it has. The rest (why, acceptance
+    criteria, advisory findings) stays in the job folder, where the
     dashboard shows it. A file with no Summary, such as an escalation the
     factory wrote itself, goes whole, minus its header."""
     summary = section(path, "Summary")
@@ -839,7 +839,8 @@ def advance(job, stage, force=False):
             f"{job['id']}: {old} → {stage} is not a legal transition")
     d = job_dir(job["id"])
     decision = header(d / "intake.md").get("DECISION") if (d / "intake.md").exists() else None
-    intake_body = lambda: brief(d / "intake.md", ["Questions"])
+    # Scope is the brief for what gets built: the ticket gets it on ACCEPT only.
+    intake_body = lambda: brief(d / "intake.md", ["Scope"] if stage == "spec" else ["Questions"])
 
     if stage == "merged":
         h = host(job)

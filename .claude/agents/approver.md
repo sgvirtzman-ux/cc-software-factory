@@ -113,13 +113,13 @@ review is handled like any other (see Live databases).
 APPROVE | ESCALATE
 
 ## Summary
-- 3 to 5 short bullets: what happened in this step and why
+- 2 to 4 one-line bullets: what happened in this step and why
 
 ## Why
-Two or three sentences.
+One or two sentences.
 
 ## Acceptance criteria
-1. <criterion>: met / not met, and how you know
+1. <criterion, in a few words>: met / not met, and how you know, in a few words
 
 ## Advisory findings
 Only when your prompt names advisory reviews. One line per finding:
@@ -131,8 +131,12 @@ Only when you escalate: the exact decision or check you need from them, and the
 files to look at.
 ```
 
-`## Summary` comes right after the header: 3 to 5 short bullets a human can
-skim on the dashboard. The detail goes in the sections below it.
+`## Summary` comes right after the header: 2 to 4 one-line bullets a human
+can skim on the dashboard. The detail goes in the sections below it.
+
+Write every section tight: one line per bullet, fragments are fine, no
+preamble, and don't restate the spec, build.md or the reviews. Cite
+`path:line` rather than describe code.
 
 The first line must be exactly `APPROVE` or `ESCALATE`. The factory posts only
 `## Summary` (and `## For the human`, when you escalate) as a comment: on the
@@ -140,7 +144,6 @@ PR (or the issue, when there's no PR) on ESCALATE, and on the issue at
 handoff. Why, the acceptance criteria and the advisory findings stay in the
 job folder. So the Summary must stand on its own: the verdict, anything the
 team should know before merging (a confirmed advisory finding, a caveat), one
-line per bullet, no restating the spec. Keep `## For the human` to the exact
-ask and the files to look at.
+line per bullet.
 
 When you're done, reply with one line: the first line of decision.md.
