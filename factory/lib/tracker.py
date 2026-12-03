@@ -8,6 +8,7 @@ Every adapter returns issues in one shape:
 
   {"id": 12 | "PROJ-12", "ref": "#12" | "PROJ-12", "title": str, "body": str,
    "author": {"id": str, "name": str}, "labels": [str], "open": bool, "url": str,
+   "parent": None | "PROJ-7",
    "reopened": None | {"at": str | None, "by": str | None, "from": str | None},
    "comments": [{"author": {...}, "created": str, "body": str, "factory": bool}]}
 
@@ -19,6 +20,11 @@ being closed; on Jira, in `reopened_status`. It says when, by whom and from
 what, so a reopen that came after a job finished can be told apart from the
 one a job was started for (see reopened_after). The queue's issues carry a
 cheap `reopened` flag too, so the queue fetches only the ones that need it.
+
+`parent` is the key of the issue a Jira sub-task belongs to, None otherwise.
+
+With Jira's `tracker.subtasks` set, a job's work is tracked on a sub-task
+(job.json `ticket`) instead of the issue it came from: see Jira.subtasks.
 
 `attaches` says whether the tracker takes file attachments (Jira does; GitHub
 Issues has no API for them), which is how a job's deliverable files reach the
@@ -136,6 +142,7 @@ class GitHub:
             "id": i["number"], "ref": f"#{i['number']}", "title": i["title"], "body": i["body"] or "",
             "author": {"id": i["author"]["login"], "name": i["author"]["login"]},
             "labels": [l["name"] for l in i["labels"]], "open": i["state"] == "OPEN", "url": i["url"],
+            "parent": None,
             "reopened": self._reopen(i["number"]) if reopened else None,
             "comments": [{
                 "author": {"id": c["author"]["login"], "name": c["author"]["login"]},
@@ -195,11 +202,15 @@ class GitHub:
         self._gh("issue", "close", str(job["issue"]))
         return None
 
-    def merge_followup(self):
+    def merge_followup(self, job=None):
         return " and closes this issue"
 
     def on_rejected(self, job):
         """The label comes off; there's no status to put back."""
+        return None
+
+    def on_files_handoff(self, job):
+        """GitHub issues have no workflow status to move."""
         return None
 
     def notify_escalation(self, job):
@@ -256,6 +267,24 @@ class Jira:
             where = "status in (" + ", ".join(f'"{x}"' for x in statuses) + ")"
         else:
             where = f'statusCategory != Done AND status != "{self.merged_status}"'
+        # Sub-task mode: once intake accepts an issue, the factory leaves it
+        # alone and tracks the job on a sub-task of it, one per job (so one per
+        # repo in a workspace). Sub-tasks have their own, simpler workflow:
+        # ready_status → start_status → merged_status → closed_status.
+        sub = tracker.get("subtasks")  # an object of settings ({} for the defaults), or true
+        self.subtasks = None
+        if sub is True or isinstance(sub, dict):
+            sub = {} if sub is True else dict(sub)
+            self.subtasks = {"issue_type": sub.get("issue_type", "Sub-task"),
+                             "ready_status": sub.get("ready_status", "To Do"),
+                             "start_status": sub.get("start_status", "In Progress"),
+                             "merged_status": sub.get("merged_status", "QA Ready"),
+                             "closed_status": sub.get("closed_status", "Closed")}
+            s = self.subtasks
+            # Issues in their own statuses, and labeled sub-tasks (the parts of
+            # an issue split across repos) in theirs.
+            where = (f"((issuetype not in subTaskIssueTypes() AND {where}) OR (issuetype in subTaskIssueTypes() "
+                     f'AND status in ("{s["ready_status"]}", "{s["start_status"]}")))')
         self.queue_jql = tracker.get("queue_jql") or f"{base} AND {where} ORDER BY created ASC"
         self._me = None
 
@@ -293,6 +322,13 @@ class Jira:
     def _issue_path(self, key, suffix=""):
         return f"/rest/api/3/issue/{quote(key)}{suffix}"
 
+    def url(self, key):
+        return f"{self.site}/browse/{key}"
+
+    def _on_subtask(self, job):
+        """Whether the job is tracked on a sub-task (tracker.subtasks, once intake accepted it)."""
+        return bool(self.subtasks and job.get("ticket"))
+
     # -- ids
 
     def parse_id(self, text):
@@ -319,7 +355,7 @@ class Jira:
 
     def fetch(self, key):
         i = self._req("GET", self._issue_path(key),
-                      query={"fields": "summary,description,reporter,labels,status"})
+                      query={"fields": "summary,description,reporter,labels,status,parent"})
         f = i["fields"]
         reporter = f.get("reporter") or {}
         comments, start = [], 0
@@ -352,7 +388,8 @@ class Jira:
             "author": {"id": reporter.get("accountId"), "name": reporter.get("displayName", "unknown")},
             "labels": f.get("labels") or [],
             "open": (f.get("status") or {}).get("statusCategory", {}).get("key") != "done",
-            "url": f"{self.site}/browse/{i['key']}",
+            "url": self.url(i["key"]),
+            "parent": (f.get("parent") or {}).get("key"),
             "reopened": self.reopen(i["key"], status),
             "comments": out,
         }
@@ -413,6 +450,14 @@ class Jira:
         res = self._req("POST", "/rest/api/3/issue", body={"fields": {
             "project": {"key": self.project}, "summary": title[:255], "description": md_to_adf(body),
             "issuetype": {"name": self.issue_type}, "labels": list(labels)}})
+        return res["key"]
+
+    def create_subtask(self, parent, title, body, labels):
+        """File a sub-task (subtasks.issue_type) under `parent`; returns its key."""
+        res = self._req("POST", "/rest/api/3/issue", body={"fields": {
+            "project": {"key": self.project}, "parent": {"key": parent}, "summary": title[:255],
+            "description": md_to_adf(body), "issuetype": {"name": self.subtasks["issue_type"]},
+            "labels": list(labels)}})
         return res["key"]
 
     def attach(self, key, name, data):
@@ -480,6 +525,8 @@ class Jira:
 
         Returns None on success, or why it couldn't; the job goes on either way.
         """
+        if self._on_subtask(job):
+            return self._move_subtask(job, "start_status")
         if not self.start_status:
             return None
         try:
@@ -487,14 +534,29 @@ class Jira:
         except TrackerError as e:
             return str(e)
 
+    def _move_subtask(self, job, setting):
+        """Move the job's sub-task to subtasks[setting]. Returns None, or why it couldn't."""
+        try:
+            return self.transition_to(job["ticket"], self.subtasks[setting])
+        except TrackerError as e:
+            return str(e)
+
+    def on_files_handoff(self, job):
+        """A files job's sub-task moves to subtasks.merged_status when its files are
+        handed over; the team closes it once they've run. Returns None, or why it couldn't."""
+        return self._move_subtask(job, "merged_status") if self._on_subtask(job) else None
+
     def on_rejected(self, job):
-        """Put an issue the factory started back where it came from: ready_status,
+        """Close a rejected job's sub-task, if it has one. Otherwise
+        put an issue the factory started back where it came from: ready_status,
         or reopened_status for a reopened ticket (ready_status when the
         workflow has no move back to it).
 
         Only when it's still in start_status: if a person has moved it since,
         that was their call. Returns None, or why the move failed.
         """
+        if self._on_subtask(job):
+            return self._move_subtask(job, "closed_status")
         back = [s for s in (self.reopened_status if job.get("reopened") else None, self.ready_status) if s]
         if not (back and self.start_status):
             return None
@@ -517,7 +579,16 @@ class Jira:
         would undo the reopen, which the queue takes up as a new job.
 
         Returns a warning string when the move failed; the merge itself stands.
+
+        A job tracked on a sub-task moves the sub-task to subtasks.merged_status
+        instead, and leaves the issue (and any reopen of it) alone.
         """
+        if self._on_subtask(job):
+            why = self._move_subtask(job, "merged_status")
+            status = self.subtasks["merged_status"]
+            self.comment(job["ticket"], f"### Factory: merged\n\n{how} " + (
+                f"Moved to {status}." if why is None else f"Couldn't move it to {status}: {why}"))
+            return why
         try:
             if reopened_after(job, self.reopen(job["issue"])):
                 self.comment(job["issue"], f"### Factory: merged\n\n{how} It was reopened since the factory "
@@ -532,13 +603,15 @@ class Jira:
         self.comment(job["issue"], f"### Factory: merged\n\n{how} {note}")
         return why
 
-    def merge_followup(self):
+    def merge_followup(self, job=None):
+        if job and self._on_subtask(job):
+            return f" and moves this sub-task to {self.subtasks['merged_status']}"
         return f" and moves this ticket to {self.merged_status}"
 
     def notify_escalation(self, job):
         """People watch Jira, not the PR: point them at it."""
         if job.get("pr"):
-            self.comment(job["issue"], f"### Factory: needs a human\n\n"
+            self.comment(job.get("ticket") or job["issue"], f"### Factory: needs a human\n\n"
                                        f"The decision is on [PR #{job['pr']}]({job['pr_url']}).")
 
     def check(self, label):
@@ -557,6 +630,20 @@ class Jira:
                 raise TrackerError(f"ready_path: project {self.project} has no status named {status!r}")
         if self.ready_path:
             lines.append(f"ready_path: new tickets move {' → '.join(self.ready_path + [self.ready_status])}")
+        if self.subtasks:
+            s = self.subtasks
+            types = {t.get("name", "").casefold(): {x["name"].casefold() for x in t.get("statuses", [])}
+                     for t in statuses}
+            have = types.get(s["issue_type"].casefold())
+            if have is None:
+                raise TrackerError(f"subtasks.issue_type: project {self.project} has no issue type named "
+                                   f"{s['issue_type']!r} (it has: {', '.join(t.get('name', '?') for t in statuses)})")
+            for setting in ("ready_status", "start_status", "merged_status", "closed_status"):
+                if s[setting].casefold() not in have:
+                    raise TrackerError(f"subtasks.{setting}: {s['issue_type']} in {self.project} has no status "
+                                       f"named {s[setting]!r}")
+            lines.append(f"subtasks: each job is tracked on a {s['issue_type']}: {s['ready_status']} → "
+                         f"{s['start_status']} → {s['merged_status']} → {s['closed_status']}")
         lines.append(f"queue JQL: {self.queue_jql}")
         lines.append(f"issues in the queue: {len(self.list_queue(label))}")
         return lines

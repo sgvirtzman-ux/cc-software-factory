@@ -247,6 +247,39 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
     ticket linked to it (walked to `ready_status` like a split ticket, so set
     `ready_path` if new tickets can't move there directly) and works from that.
     Ask whether the project has such a status, and leave it out if not.
+  - `subtasks` (optional): track each job on a sub-task instead of the
+    ticket. Ask whether the team wants the factory to leave their tickets
+    alone. If so, add:
+
+    ```json
+    "subtasks": {
+      "issue_type": "Sub-task",
+      "ready_status": "To Do",
+      "start_status": "In Progress",
+      "merged_status": "QA Ready",
+      "closed_status": "Closed"
+    }
+    ```
+
+    The values shown are the defaults, so `"subtasks": {}` is enough when
+    the project's sub-task workflow matches them. The queue is still tickets
+    labeled `factory`. Intake's questions (NEEDS-INFO) and rejections go on
+    the ticket, since there's no sub-task yet. When intake accepts a ticket,
+    the factory files a sub-task under it, labeled `factory`, with intake's
+    scope, and moves it to `start_status`. From then on, every comment,
+    label, attachment and status move goes on the sub-task, and the ticket
+    is left alone: its status never changes. The PR title, its Jira link and
+    `{issue}` in `branch_format` use the sub-task's key. A merge moves the
+    sub-task to `merged_status`. So does a files job's hand-off, and the job
+    is delivered once the team closes the sub-task. Rejecting a waiting job
+    closes its sub-task (`closed_status`) and takes the `factory` label off
+    the ticket. In a workspace, each repo under intake's `## Other repos`
+    gets its own sub-task of the same ticket instead of a ticket of its own.
+    A reopened ticket (`reopened_status`) gets a new job and a new sub-task.
+    `factory/bin/job check-tracker` checks the sub-task type and its
+    statuses. Sub-task workflows move `ready_status` → `start_status` →
+    `merged_status` → `closed_status`, and `start_status` → `closed_status`
+    for rejections; each move must be allowed directly.
 
   The factory makes one move at a time, so each move must be allowed directly
   in the workflow: `ready_status` → `start_status` → `merged_status`, and

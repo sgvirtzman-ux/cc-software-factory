@@ -30,7 +30,8 @@ STATE = {
 # QA sits in "In Progress", UAT Ready sits in "To Do", and Open can't jump ahead.
 CATEGORY = {"Open": "new", "Grooming Ready": "indeterminate", "Sprint Ready": "indeterminate",
             "In Progress": "indeterminate", "QA Ready": "indeterminate", "UAT Ready": "new",
-            "On Hold": "indeterminate", "Reopened": "new", "Done": "done", "Inactive": "done"}
+            "On Hold": "indeterminate", "Reopened": "new", "Done": "done", "Inactive": "done",
+            "To Do": "new", "Closed": "done"}
 TRANSITIONS = {
     "Open": ["Grooming Ready", "Done"],
     "Grooming Ready": ["Sprint Ready", "Done", "On Hold"],
@@ -40,6 +41,12 @@ TRANSITIONS = {
     "QA Ready": ["UAT Ready", "Reopened", "Done"], "UAT Ready": ["Done", "Reopened"],
     "On Hold": ["Sprint Ready"], "Done": ["Reopened"], "Inactive": [],
 }
+# Sub-tasks (issues with a "parent") have their own, simpler workflow.
+SUBTASK_TYPE = "Sub-task"
+SUB_TRANSITIONS = {"To Do": ["In Progress", "Closed"], "In Progress": ["QA Ready", "To Do", "Closed"],
+                   "QA Ready": ["Closed", "In Progress"], "Closed": ["To Do"]}
+def flow(issue):
+    return (SUB_TRANSITIONS if issue.get("parent") else TRANSITIONS)[issue["status"]]
 def stamp():
     """Now, the way Jira writes it: 2026-11-30T21:22:40.984+0000."""
     t = datetime.now(timezone.utc)
@@ -122,20 +129,36 @@ class H(BaseHTTPRequestHandler):
         if path == "/rest/api/3/search/jql" and method == "POST":
             jql = body["jql"]
             assert 'labels = "factory"' in jql, jql
-            m = re.search(r"status in \(([^)]*)\)", jql)
-            if m:
-                wanted = set(re.findall(r'"([^"]+)"', m.group(1)))
-                ok = lambda v: v["status"] in wanted
+            def matcher(part):
+                m = re.search(r"status in \(([^)]*)\)", part)
+                if m:
+                    wanted = set(re.findall(r'"([^"]+)"', m.group(1)))
+                    return lambda v: v["status"] in wanted
+                assert "statusCategory != Done" in part, part
+                return lambda v: CATEGORY[v["status"]] != "done" and v["status"] != "QA Ready"
+            if "subTaskIssueTypes()" in jql:  # tracker.subtasks: issues and sub-tasks each in their own statuses
+                issues_part, _, subs_part = jql.partition("OR (issuetype in subTaskIssueTypes()")
+                assert "issuetype not in subTaskIssueTypes()" in issues_part, jql
+                top, sub = matcher(issues_part), matcher(subs_part)
+                ok = lambda v: sub(v) if v.get("parent") else top(v)
             else:
-                assert "statusCategory != Done" in jql, jql
-                ok = lambda v: CATEGORY[v["status"]] != "done" and v["status"] != "QA Ready"
+                top = matcher(jql)
+                ok = lambda v: not v.get("parent") and top(v)
             keys = [k for k, v in I.items() if "factory" in v["labels"] and ok(v)]
             return self.send(200, {"issues": [{"key": k, "fields": {"summary": I[k]["summary"], "status": {"name": I[k]["status"]}}}
                                               for k in keys], "isLast": True})
         if path == "/rest/api/3/issue" and method == "POST":
             f = body["fields"]; validate_adf(f["description"])
+            if "parent" in f:  # a sub-task: Jira refuses one under a sub-task, or of another type
+                parent = f["parent"]["key"]
+                assert parent in I, "parent does not exist"
+                assert not I[parent].get("parent"), "a sub-task can't have sub-tasks"
+                assert f["issuetype"]["name"] == SUBTASK_TYPE, f"{f['issuetype']['name']} isn't a sub-task type"
             key = f"{f['project']['key']}-{STATE['next']}"; STATE["next"] += 1
-            I[key] = {"summary": f["summary"], "labels": f["labels"], "status": STATE.get("create_status", "Open"), "description": f["description"], "comments": []}
+            I[key] = {"summary": f["summary"], "labels": f["labels"], "description": f["description"], "comments": [],
+                      "status": "To Do" if "parent" in f else STATE.get("create_status", "Open")}
+            if "parent" in f:
+                I[key]["parent"] = f["parent"]["key"]
             return self.send(201, {"key": key})
         if path == "/rest/api/3/issueLink" and method == "POST":
             if body["type"]["name"] not in {"Relates", "Blocks"}:
@@ -145,7 +168,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(201)
         m = re.match(r"^/rest/api/3/project/(\w+)/statuses$", path)
         if m:
-            return self.send(200, [{"name": "Task", "statuses": [{"name": s} for s in CATEGORY]}])
+            return self.send(200, [{"name": "Task", "subtask": False, "statuses": [{"name": s} for s in TRANSITIONS]},
+                                   {"name": SUBTASK_TYPE, "subtask": True, "statuses": [{"name": s} for s in SUB_TRANSITIONS]}])
         m = re.match(r"^/rest/api/3/issue/([A-Z]+-\d+)/attachments$", path)
         if m and method == "POST":
             if self.headers.get("X-Atlassian-Token") != "no-check":
@@ -163,9 +187,12 @@ class H(BaseHTTPRequestHandler):
             return self.send(404, {"errorMessages": ["Issue does not exist"]})
         key, sub = m.groups(); issue = I[key]
         if sub is None and method == "GET":
-            return self.send(200, {"key": key, "fields": {
-                "summary": issue["summary"], "description": issue["description"], "reporter": REPORTER,
-                "labels": issue["labels"], "status": {"name": issue["status"], "statusCategory": {"key": CATEGORY[issue["status"]]}}}})
+            fields = {"summary": issue["summary"], "description": issue["description"],
+                      "reporter": ME if issue.get("parent") else REPORTER,  # the factory files the sub-tasks
+                      "labels": issue["labels"], "status": {"name": issue["status"], "statusCategory": {"key": CATEGORY[issue["status"]]}}}
+            if issue.get("parent"):
+                fields["parent"] = {"key": issue["parent"]}
+            return self.send(200, {"key": key, "fields": fields})
         if sub is None and method == "PUT":
             for op in body["update"]["labels"]:
                 if "add" in op and op["add"] not in issue["labels"]: issue["labels"].append(op["add"])
@@ -185,10 +212,10 @@ class H(BaseHTTPRequestHandler):
             issue["comments"].append(c)
             return self.send(201, c)
         if sub == "/transitions" and method == "GET":
-            return self.send(200, {"transitions": [{"id": TID[s], "name": f"Move to {s}", "to": {"name": s}} for s in TRANSITIONS[issue["status"]]]})
+            return self.send(200, {"transitions": [{"id": TID[s], "name": f"Move to {s}", "to": {"name": s}} for s in flow(issue)]})
         if sub == "/transitions" and method == "POST":
             target = {v: k for k, v in TID.items()}[body["transition"]["id"]]
-            assert target in TRANSITIONS[issue["status"]], "illegal transition"
+            assert target in flow(issue), "illegal transition"
             move(key, target)
             return self.send(204)
         if sub == "/changelog" and method == "GET":
