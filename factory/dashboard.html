@@ -122,7 +122,7 @@
                 0 8px 24px -12px color-mix(in srgb, var(--human) 60%, transparent);
   }
   .card.done { opacity: .72; }
-  /* Done for done_compact_days: only the top row, the title and the links. */
+  /* Rejected, or done for done_compact_days: only the top row, the title and the links. */
   .card.compact { padding: 8px 12px 7px; margin-bottom: 6px; }
   .card.compact .feature {
     margin-bottom: 3px; overflow: hidden;
@@ -528,7 +528,8 @@ async function render() {
     if (!STAGES.has(job.stage)) { problems.push(`Job ${job.id} has unknown stage "${job.stage}"`); continue }
     const age = doneAge(job)
     if (age !== null && doneDays.hide !== null && age >= doneDays.hide) { hidden++; continue }
-    const compact = age !== null && doneDays.compact !== null && age >= doneDays.compact
+    // A rejected job never got built, so it starts compact; other finished jobs after done_compact_days.
+    const compact = job.stage === 'rejected' || (age !== null && doneDays.compact !== null && age >= doneDays.compact)
     const rounds = []
     if (!compact) for (let n = 1; n <= job.round; n++) rounds.push(roundRow(job, n, await roundVerdicts(job, n)))
     cards.get(COLUMNS.find((c) => c.stages.includes(job.stage))).push(card(job, rounds, compact))
