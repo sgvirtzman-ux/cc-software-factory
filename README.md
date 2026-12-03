@@ -296,7 +296,8 @@ Finished jobs don't pile up in Done forever. `done_compact_days` in
 many days after the job ended, and `done_hide_days` (default 7) takes it off
 the board, with a count of hidden jobs at the foot of the column. Hiding only
 affects the board: the job's folder stays in `factory/jobs/` and its cost
-still counts in the total. Set either to `null` to turn it off.
+still counts in the total. Set either to `null` to turn it off. A rejected job
+never got built, so its card is compact from the start; click it to read why.
 
 To see the example jobs, copy `examples/jobs/` to `factory/jobs/` first. They
 ended in October 2026, so set `done_hide_days` to `null` to see the finished ones.
