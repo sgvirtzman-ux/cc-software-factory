@@ -297,5 +297,33 @@ r = job("queue")
 check("queue: both jobs resume, under the issue and the part", f"resume\tPROJ-20\t{j20}" in r.stdout
       and f"resume\t{parts['repo-b']}\t{jb}" in r.stdout, r.stdout)
 
+# --- a job from before tracker.subtasks was turned on: its held-back ticket still walks to the ready status
+def set_subtasks(on):
+    cfg["tracker"] = dict(TRACKER, ready_path=["Grooming Ready"])
+    if not on:
+        del cfg["tracker"]["subtasks"]
+    (wsroot / "factory/config.json").write_text(json.dumps(cfg, indent=2))
+
+
+set_subtasks(False)
+ticket("PROJ-30", "Rename the export")
+j30 = job("create", "PROJ-30").stdout.strip()
+(wjd(j30) / "intake.md").write_text(
+    "DECISION: ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: yes\nREPO: repo-a\n\n## Summary\n- ok\n\n"
+    "## Scope\nThe API part.\n\n## Other repos\n### repo-c: Follow the rename\nWAITS: merge\nUse the new name.\n")
+route(j30)
+job("advance", j30, "spec")
+old_split = wst(j30)["split_issues"][0]["issue"]
+check("before the switch: the held-back part is a ticket of its own, in Open, not queued",
+      not I[old_split].get("parent") and I[old_split]["status"] == "Open" and I[old_split]["labels"] == ["factory:repo-c"],
+      I[old_split])
+set_subtasks(True)
+r = job("merged", j30)
+check("after the switch, the old job merges: its held-back ticket is queued and walked to Sprint Ready",
+      I[old_split]["status"] == "Sprint Ready" and "factory" in I[old_split]["labels"] and "warning" not in r.stderr,
+      (I[old_split], r.stderr))
+r = job("queue")
+check("queue: the old job's held-back ticket is new work", f"new\t{old_split}" in r.stdout, r.stdout)
+
 srv.shutdown()
 check.finish()
