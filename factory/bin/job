@@ -587,8 +587,25 @@ def spec_title(job):
     return line[2:].strip() if line and line.startswith("# ") else job["title"]
 
 
+def brief(path, extra=()):
+    """The part of an agent's file that goes on a ticket or PR: its `## Summary`
+    bullets and whichever `extra` sections it has. The rest (why, acceptance
+    criteria, advisory findings) stays in the job folder, where the
+    dashboard shows it. A file with no Summary, such as an escalation the
+    factory wrote itself, goes whole, minus its header."""
+    summary = section(path, "Summary")
+    if summary is None:
+        return path.read_text(encoding="utf-8").split("\n\n", 1)[-1].strip()
+    parts = [summary]
+    for name in extra:
+        body = section(path, name)
+        if body:
+            parts.append(f"#### {name}\n\n{body}")
+    return "\n\n".join(parts)
+
+
 def decision_body(job):
-    return (job_dir(job["id"]) / "decision.md").read_text(encoding="utf-8").split("\n", 1)[1].strip()
+    return brief(job_dir(job["id"]) / "decision.md", ["For the human"])
 
 
 def check_reviews_done(job):
@@ -688,8 +705,7 @@ def file_splits(job, parts):
         if release == "now":
             tracker_step(job, f"{t.ref(new)} isn't ready for the queue", lambda j: t.make_ready(new))
     lines = ["### Factory: split into other repos", "",
-             f"This ticket's job builds in `{job['repo']}`. The work intake found for other repos is filed "
-             "as its own ticket, one per repo:", ""]
+             f"This ticket builds in `{job['repo']}`. The other repos' parts have their own tickets:", ""]
     for part, ref, release in filed:
         lines.append(f"- `{part['repo']}`: {ref}" + (f" (queued once {RELEASE_NOTE[release]})" if release != "now" else ""))
     for part, why in failed:
@@ -776,21 +792,18 @@ def deliver(job):
         where = (f"[PR #{job['pr']}]({job['pr_url']}), ready for review" if job.get("pr")
                  else f"branch `{job['branch']}`, up to date with `{base(job)}`"
                  + (f" in `{job['repo']}`" if ws().multi else ""))
-        lines += [f"This change has two parts: code on {where}, and the files below for your team to review and "
-                  "run by hand. The factory doesn't run the files, and it doesn't merge a change that needs them. "
-                  f"Run them and merge the code in the order the notes below give; once the code is merged into "
-                  f"`{base(job)}`, the factory finishes the job{t.merge_followup()}.", ""]
+        lines += [f"Code on {where}, plus the files below to run by hand (the factory doesn't run them). Run "
+                  f"them and merge in the order the notes give; once merged into `{base(job)}`, the factory "
+                  f"finishes the job{t.merge_followup()}.", ""]
         link = h.create_pr_link(job) if h.kind == "git" else None
         if link:
             lines.append(f"- [Create the pull request]({link})")
         if h.kind == "git":
             lines.append(f"- Suggested title: {job.get('pr_title_prefix', '')}{spec_title(job)}")
     else:
-        lines += ["This ticket's deliverable is the files below, for your team to review and run by hand. The "
-                  "factory hasn't run them and commits nothing. Once they've run, close this ticket and the "
-                  "factory finishes the job.", ""]
-    lines += ["- To change them first, comment here and tell the factory with `/factory` to pick up the comments.",
-              "", "#### Files", ""]
+        lines += ["The files below are for your team to review and run by hand; the factory hasn't run them. "
+                  "Close this ticket once they've run.", ""]
+    lines += ["- Changes first? Comment here, then tell the factory with `/factory`.", "", "#### Files", ""]
     for i, (p, name) in enumerate(zip(files, names), 1):
         how = ("attached" if t.attaches else
                "too big to post here; it's at " f"`factory/jobs/{job['id']}/deliverables/{p.name}` on the factory's machine"
@@ -798,11 +811,11 @@ def deliver(job):
         lines.append(f"{i}. `{name}` ({how})")
     findings = section(d / "build.md", "Findings") if (d / "build.md").exists() else None
     if findings:
-        lines += ["", "#### What the factory found", "", findings]
+        lines += ["", "#### Findings", "", findings]
     notes = section(d / "build.md", "Deliverables") if (d / "build.md").exists() else None
     if notes:
         lines += ["", "#### How to run them", "", notes]
-    lines += ["", decision_body(job)]
+    lines += ["", "#### Review", "", decision_body(job)]
     if blocks:
         lines += ["", "#### The files"] + blocks
     t.comment(job["issue"], "\n".join(lines))
@@ -826,7 +839,8 @@ def advance(job, stage, force=False):
             f"{job['id']}: {old} → {stage} is not a legal transition")
     d = job_dir(job["id"])
     decision = header(d / "intake.md").get("DECISION") if (d / "intake.md").exists() else None
-    intake_body = lambda: "\n".join((d / "intake.md").read_text(encoding="utf-8").split("\n\n", 1)[1:]).strip()
+    # Scope is the brief for what gets built: the ticket gets it on ACCEPT only.
+    intake_body = lambda: brief(d / "intake.md", ["Scope"] if stage == "spec" else ["Questions"])
 
     if stage == "merged":
         h = host(job)
@@ -1007,16 +1021,18 @@ def advance(job, stage, force=False):
         lines = [
             "### Factory: ready for a pull request",
             "",
-            f"The change passed the factory's checks and reviews. It's on branch `{job['branch']}`, "
-            f"up to date with `{base(job)}`" + (f" in `{job['repo']}`." if ws().multi else "."),
+            f"Passed checks and reviews. Branch `{job['branch']}`, up to date with `{base(job)}`"
+            + (f" in `{job['repo']}`." if ws().multi else "."),
             "",
         ]
         if link:
             lines.append(f"- [Create the pull request]({link})")
         lines += [
             f"- Suggested title: {job.get('pr_title_prefix', '')}{spec_title(job)}",
-            f"- Once it's merged into `{base(job)}`, the factory finishes the job{tracker().merge_followup()}.",
-            "- To change it first, tell the factory with `/factory`.",
+            f"- Once merged into `{base(job)}`, the factory finishes the job{tracker().merge_followup()}.",
+            "- Changes first? Tell the factory with `/factory`.",
+            "",
+            "#### Review",
             "",
             decision_body(job),
         ]

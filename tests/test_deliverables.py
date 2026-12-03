@@ -82,11 +82,13 @@ check("APPROVE → handoff, files attached to the ticket byte for byte",
       s["stage"] == "handoff" and [a["filename"] for a in att] == list(SQL)
       and [a["data"].decode() for a in att] == list(SQL.values()), (r.stdout, r.stderr, att))
 c = adf_text(I["PROJ-31"]["comments"][-1]["body"])
-check("handoff comment: heading, each file, findings, run notes, close-the-ticket note, decision",
+check("handoff comment: heading, each file, findings, run notes, close-the-ticket note, decision summary",
       "files ready to review and run" in c and "01-add-column.sql (attached)" in c.replace("`", "")
-      and "What the factory found" in c and "no release rule ran" in c
+      and "Findings" in c and "no release rule ran" in c
       and c.index("no release rule ran") < c.index("Run 01 then 02")
-      and "close this ticket" in c and "the scripts do what the spec asks" in c, c)
+      and "Close this ticket" in c and "the scripts do what the spec asks" in c, c)
+check("handoff comment: only the decision's summary, not its why or acceptance criteria",
+      "Acceptance criteria" not in c and "adds the column" not in c and "Good." not in c, c)
 check("handoff: ready-to-run label, not ready-for-pr; ticket stays In Progress",
       "factory:ready-to-run" in I["PROJ-31"]["labels"] and "factory:ready-for-pr" not in I["PROJ-31"]["labels"]
       and I["PROJ-31"]["status"] == "In Progress", I["PROJ-31"])

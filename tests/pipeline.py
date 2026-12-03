@@ -104,7 +104,8 @@ class Factory:
         self.pass_reviews(jid)
         self.job("sync", jid)
         self.job("advance", jid, "approve")
-        (d / "decision.md").write_text("APPROVE\n\n## Summary\n- the scripts do what the spec asks\n\n## Why\nGood.\n")
+        (d / "decision.md").write_text("APPROVE\n\n## Summary\n- the scripts do what the spec asks\n\n## Why\nGood.\n\n"
+                                       "## Acceptance criteria\n1. adds the column: met\n")
         return jid
 
     def commit_and_push(self, jid, filename, content):

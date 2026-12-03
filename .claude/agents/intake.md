@@ -182,7 +182,7 @@ DELIVERABLE: code | files | both
 REPO: <name>              (only in a workspace)
 
 ## Summary
-- 3 to 5 short bullets: what happened in this step and why
+- 2 to 4 one-line bullets: what happened in this step and why
 
 ## Scope
 For ACCEPT: what will be built, in a few lines, and what is left out. This is
@@ -208,10 +208,14 @@ the repo). Leave it out otherwise.
   sixth header line on ACCEPT (and your best guess otherwise), using a name
   from `config.json` `repos`. Even a `files` job needs a repo: its code and
   schema are what the scripts are written against.
-- `## Summary` comes right after the header: 3 to 5 short bullets a human can
-  skim on the dashboard. The detail goes in the sections below it.
+- `## Summary` comes right after the header: 2 to 4 one-line bullets a human
+  can skim on the dashboard and the ticket. The detail goes in the sections
+  below it.
 - `RESCOPED: yes` when your Scope differs from what the issue asked for.
-- The factory posts everything below the header as a comment on the issue, so
-  write it for the issue's author: plain, short, and polite.
+- The factory posts `## Summary` as a comment on the issue, with `## Scope`
+  on ACCEPT and `## Questions` on NEEDS-INFO; Why and Other repos stay in the
+  job folder. So write the Summary for the issue's author: the decision, a
+  rescope when you made one, and for REJECT the reason. One line per bullet,
+  plain and polite, no restating the issue.
 
 When you're done, reply with one line: the `DECISION:` line from intake.md.
