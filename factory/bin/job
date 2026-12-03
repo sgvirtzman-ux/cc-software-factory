@@ -721,7 +721,7 @@ def file_splits(job, parts):
         except trackers.TrackerError as e:
             failed.append((part, str(e)))
             continue
-        job["split_issues"].append({"repo": part["repo"], "issue": new, "ref": t.ref(new),
+        job["split_issues"].append({"repo": part["repo"], "issue": new, "ref": t.ref(new), "subtask": sub,
                                     "waits": release != "now", "release": release, "queued": release == "now"})
         filed.append((part, t.ref(new), release))
         if sub:
@@ -759,8 +759,9 @@ def queue_waiting_splits(job, event):
             split["queued"] = True
             split["queued_at"] = event
             tracker().comment(split["issue"], f"### Factory: ready to build\n\n{note}")
-            # A sub-task waits in its ready status already.
-            return None if subtasks_on() else tracker().make_ready(split["issue"])
+            # A sub-task waits in its ready status already. A ticket filed before
+            # tracker.subtasks was turned on is a ticket all the same: walk it there.
+            return None if split.get("subtask") else tracker().make_ready(split["issue"])
         tracker_step(job, f"{split['ref']} wasn't queued", release)
 
 
