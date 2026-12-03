@@ -358,7 +358,7 @@ const STAGES = new Set(COLUMNS.flatMap((c) => c.stages))
 const DONE = new Set(['merged', 'delivered', 'rejected'])
 const DAY_MS = 86400000
 const LIVE = new Set(['intake', 'spec', 'build', 'gate', 'review', 'approve', 'merging'])
-const SHORT = { code: 'code', ux: 'ux', ui: 'ui', security: 'sec', 'silent-failures': 'err', db: 'db' }
+const SHORT = { code: 'code', ux: 'ux', ui: 'ui', security: 'sec', 'silent-failures': 'shh', db: 'db' }
 
 // Workspace mode: each repo gets a color, in config.json `repos` order unless
 // the repo sets its own `color`, so cards from different repos tell apart at a
