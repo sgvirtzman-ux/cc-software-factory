@@ -3,15 +3,24 @@
    A stand-in for the server: scripted jobs, written as the files the factory
    would write, read through the same data layer as the real thing. Nothing is
    fetched. The whole fake factory is a pure function of (seed, seconds), so
-   ?seed= makes a run repeatable and ?freeze= holds it at one moment.
+   ?seed= makes a run repeatable, ?at= starts it at a chosen second and
+   ?freeze= holds it at one.
 
-   Phase 1 of the epic covers the clean path: code jobs that go from intake to
-   merged with every verdict a PASS. The scenario lives in tables.js. */
+   The scenarios live in tables.js, one walk through the stages each: the clean
+   path, a question for the author, a reject, a failed gate, a reviewer who
+   wants changes, files and code-and-files jobs, a reopened ticket, an issue
+   split across repos, a stage the page doesn't know, an escalation. They play
+   in turn, in a workspace of three repos, each job starting once the one
+   before is a third of the way through its work. */
 (function (OW) {
-  const D = OW.tables.demo
-  const STEPS = D.scenarios[0].steps
+  const T = OW.tables
+  const D = T.demo
+  const SCENARIOS = D.scenarios
+  const REPOS = Object.keys(D.config.repos)
+  const LIVE = new Set(T.stages.filter((s) => s.live).map((s) => s.stage))
+  const TERMINAL = new Set(T.terminal)
   const EPOCH = Date.UTC(2026, 0, 5, 9, 0, 0)
-  const COST = { intake: 0, spec: 0.04, build: 0.13, gate: 0.44, review: 0.44, approve: 0.71, merging: 0.76, merged: 0.76 }
+  const COST = { intake: 0.04, spec: 0.09, build: 0.31, gate: 0, review: 0.12, approve: 0.05 }
 
   function seeded(seed) {
     let s = seed >>> 0
@@ -25,24 +34,59 @@
 
   const stamp = (seconds) => new Date(EPOCH + seconds * 1000).toISOString().replace(/\.\d+Z$/, 'Z')
   const slug = (title) => title.replace(/^Demo:\s*/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').split('-').filter(Boolean).slice(0, 4).join('-')
+  const number = (k) => String(k + 1).padStart(3, '0')
+
+  // ---- The schedule: which scenario job k plays, and when it starts -----------
+
+  // The gap after a job: a third of its working time, so about `concurrency` jobs are live.
+  const gap = (sc) => Math.max(D.minGapSeconds, sc.steps.reduce((n, s) => n + (LIVE.has(s.stage) ? s.seconds : 0), 0) / D.liveShare)
+  const GAPS = SCENARIOS.map(gap)
+  const CYCLE = GAPS.reduce((a, b) => a + b, 0)
+
+  // The scenarios play in the tables' order, starting at one the seed picks.
+  const scenarioOf = (seed, k) => (k + seed) % SCENARIOS.length
+
+  function startOf(seed, k) {
+    const n = SCENARIOS.length
+    let at = Math.floor(k / n) * CYCLE
+    for (let i = Math.floor(k / n) * n; i < k; i++) at += GAPS[scenarioOf(seed, i)]
+    return at
+  }
+
+  // The reviewers the factory's route would pick, in its order.
+  function route(risk, surfaces, deliverable) {
+    const reviewers = { ...D.config.routing[risk] }
+    for (const s of [...surfaces, ...(D.config.deliverable_surfaces[deliverable] || [])]) Object.assign(reviewers, D.config.surface_reviewers[s])
+    return { reviewers, advisory: D.config.advisory_reviewers.filter((r) => r in reviewers) }
+  }
 
   // Job number k of a run: who it is and when each of its stages starts.
   function script(seed, k) {
     const rand = seeded(seed * 7919 + k * 104729 + 1)
-    const title = D.titles[(k + seed) % D.titles.length]
-    const variant = D.variants[Math.floor(rand() * D.variants.length)]
-    const start = k * D.everySeconds + rand() * 6
+    const scenario = SCENARIOS[scenarioOf(seed, k)]
+    const job = scenario.job
+    const title = scenario.titles[Math.floor(rand() * scenario.titles.length)]
+    const start = startOf(seed, k) + rand() * 4
     // Each stage a little longer or shorter, the whole run still the scripted length.
-    const raw = STEPS.map((s) => s.seconds * (0.85 + rand() * 0.3))
-    const scale = STEPS.reduce((n, s) => n + s.seconds, 0) / raw.reduce((n, s) => n + s, 0)
+    const raw = scenario.steps.map((s) => s.seconds * (0.88 + rand() * 0.24))
+    const scale = scenario.steps.reduce((n, s) => n + s.seconds, 0) / raw.reduce((n, s) => n + s, 0)
     const begins = []
     let at = 0
     for (const r of raw) { begins.push(at); at += r * scale }
-    const reviewers = { ...D.config.routing[variant.risk] }
-    for (const s of variant.surfaces) Object.assign(reviewers, D.config.surface_reviewers[s])
-    const advisory = D.config.advisory_reviewers.filter((r) => r in reviewers)
-    return { k, id: `${String(k + 1).padStart(3, '0')}-${slug(title)}`, title, variant, start, begins, reviewers, advisory }
+    const repo = REPOS[Math.floor(rand() * REPOS.length)]
+    const deliverable = job.deliverable || 'code'
+    return {
+      k, id: `${number(k)}-${slug(title)}`, title, scenario: scenario.name, steps: scenario.steps, start, begins, repo,
+      risk: job.risk, surfaces: job.surfaces, deliverable, rescoped: job.rescoped === true,
+      reopen: job.reopen === true, splits: REPOS.filter((r) => r !== repo).slice(0, job.splits || 0),
+      ...route(job.risk, job.surfaces, deliverable),
+    }
   }
+
+  // ---- One job's files ---------------------------------------------------------
+
+  const WHY = 'The change does what the spec says and every review passed, but it alters how saved amounts are '
+    + 'rounded. That is a product call, not a code one.'
 
   // The files job `s` has written by second `t`, or null before its folder exists.
   function jobFiles(s, t) {
@@ -50,45 +94,87 @@
     if (tau < 0) return null
     const files = new Map()
     if (tau < 1.5) return files // the folder is there a moment before job.json is
+    const steps = s.steps
     let i = 0
-    while (i < STEPS.length - 1 && tau >= s.begins[i + 1]) i++
-    const stage = STEPS[i].stage
-    const index = (name) => STEPS.findIndex((x) => x.stage === name)
-    const reached = (name) => i >= index(name)
-    const into = (name) => (tau - s.begins[index(name)]) / (s.begins[index(name) + 1] - s.begins[index(name)])
+    while (i < steps.length - 1 && tau >= s.begins[i + 1]) i++
     const names = Object.keys(s.reviewers)
 
-    files.set('issue.md', `# ${s.title}\n\nA scripted issue for the Opal Works demo.\n`)
-    if (reached('spec') || into('intake') > 0.85) {
-      files.set('intake.md', `DECISION: ACCEPT\nRISK: ${s.variant.risk}\nSURFACES: ${s.variant.surfaces.join(', ') || 'none'}\nRESCOPED: no\n\n## Summary\n- Accepted as written\n`)
+    // Walk the scenario up to now. A finished step has done everything it does;
+    // the current one has done what it is far enough into.
+    let round = 0
+    let cost = 0
+    let intake = null // what intake.md says
+    let synced = null // what job.json's `intake` says: copied in when the job moves on
+    let spec = false
+    let built = false
+    let decision = null
+    const rounds = [] // [round - 1] -> { gate, reviews }
+    for (let j = 0; j <= i; j++) {
+      const step = steps[j]
+      const done = j < i
+      const into = done ? 1 : (tau - s.begins[j]) / (s.begins[j + 1] - s.begins[j])
+      if (step.stage === 'intake') {
+        if (into > 0.85) intake = step.decision || 'ACCEPT'
+        if (done) synced = intake
+      } else if (step.stage === 'spec') {
+        spec = done
+      } else if (step.stage === 'build') {
+        // Back at the bench after a failed gate or a reviewer's CHANGES: a new round.
+        if (j === 0 || steps[j - 1].stage !== 'build') { round++; built = false }
+        rounds[round - 1] = { gate: 'pending', reviews: {} }
+        if (into > 0.95) built = true
+      } else if (step.stage === 'gate') {
+        if (into > 0.6) rounds[round - 1].gate = step.gate || 'PASS'
+      } else if (step.stage === 'review') {
+        names.forEach((r, n) => {
+          if (into > 0.3 + (0.6 * n) / names.length) rounds[round - 1].reviews[r] = (step.verdicts && step.verdicts[r]) || 'PASS'
+        })
+      } else if (step.stage === 'approve') {
+        if (into > 0.7) decision = step.decision === 'ESCALATE' ? 'ESCALATE' : 'APPROVE'
+      }
+      if (done) cost += step.stage === 'review' ? COST.review * names.length : COST[step.stage] || 0
     }
-    if (reached('build')) files.set('spec.md', `# ${s.title}\n`)
-    if (reached('gate') || (reached('build') && into('build') > 0.95)) files.set('build.md', 'STATUS: READY\n\n## Summary\n- Built\n')
-    const gated = reached('review') || (stage === 'gate' && into('gate') > 0.6)
-    if (gated) files.set('round-1/checks.md', 'GATE: PASS\n\n## Summary\n- checks.sh passed\n')
-    const verdicts = {}
-    names.forEach((r, n) => {
-      const done = reached('approve') || (stage === 'review' && into('review') > 0.35 + (0.55 * n) / names.length)
-      verdicts[r] = done ? 'PASS' : 'pending'
-      if (done) files.set(`round-1/review-${r}.md`, 'VERDICT: PASS\n\n## Summary\n- Looks right\n')
-    })
-    if (reached('merging') || (stage === 'approve' && into('approve') > 0.7)) files.set('decision.md', 'APPROVE\n\n## Summary\n- Every review passed\n')
+    const stage = steps[i].stage
+    const accepted = synced === 'ACCEPT'
+    const now = rounds[round - 1] || { gate: 'pending', reviews: {} }
+    const gated = rounds.some((r) => r.gate !== 'pending')
 
-    const done = stage === 'merged'
+    files.set('issue.md', `# ${s.title}\n\nA scripted issue for the Opal Works demo.\n`)
+    if (intake) {
+      files.set('intake.md', `DECISION: ${intake}\nRISK: ${s.risk}\nSURFACES: ${s.surfaces.join(', ') || 'none'}\n`
+        + `RESCOPED: ${s.rescoped ? 'yes' : 'no'}\nDELIVERABLE: ${s.deliverable}\nREPO: ${s.repo}\n\n## Summary\n- ${intake}\n`)
+    }
+    if (spec) files.set('spec.md', `# ${s.title}\n`)
+    if (built || gated) files.set('build.md', 'STATUS: READY\n\n## Summary\n- Built\n')
+    if ((built || gated) && s.deliverable !== 'code') {
+      files.set('deliverables/01-change.sql', '-- a scripted file for the demo\n')
+      if (s.deliverable === 'files') files.set('deliverables/02-check.csv', 'id,ok\n1,yes\n')
+    }
+    rounds.forEach((r, n) => {
+      if (r.gate !== 'pending') files.set(`round-${n + 1}/checks.md`, `GATE: ${r.gate}\n\n## Summary\n- checks.sh ${r.gate === 'PASS' ? 'passed' : 'failed'}\n`)
+      for (const [name, verdict] of Object.entries(r.reviews)) {
+        files.set(`round-${n + 1}/review-${name}.md`, `VERDICT: ${verdict}\n\n## Summary\n- ${verdict === 'PASS' ? 'Looks right' : 'One thing to fix'}\n`)
+      }
+    })
+    if (decision === 'APPROVE') files.set('decision.md', 'APPROVE\n\n## Summary\n- Every blocking review passed\n')
+    if (decision === 'ESCALATE') files.set('decision.md', `ESCALATE\n\n## Summary\n- A person should decide\n\n## Why\n${WHY}\n\n## For the human\nMerge the PR to approve, or say what to change.\n`)
+
     files.set('job.json', JSON.stringify({
       id: s.id, issue: 101 + s.k, title: s.title, issue_url: null,
-      pr: reached('gate') ? 201 + s.k : null, pr_url: null,
-      branch: `factory/${s.id}`, repo: null, worktree: null,
-      stage, round: reached('build') ? 1 : 0, round_limit: D.config.max_rounds,
+      pr: gated && s.deliverable !== 'files' ? 201 + s.k : null, pr_url: null,
+      branch: `factory/${s.id}`, repo: s.repo, worktree: null,
+      stage, round, round_limit: D.config.max_rounds,
       // `job sync` copies intake.md in when the job moves on, not before.
-      intake: reached('spec') ? { decision: 'ACCEPT', rescoped: false, risk: s.variant.risk, repo: null, surfaces: s.variant.surfaces } : null,
-      agents: reached('spec') ? { reviewers: s.reviewers, ...(s.advisory.length ? { advisory: s.advisory } : {}) } : null,
-      ...(reached('spec') ? { deliverable: 'code' } : {}),
-      gate: reached('review') ? 'PASS' : null,
-      reviews: reached('review') ? verdicts : {},
-      cost_usd: Math.round((COST[stage] + (reached('approve') ? 0.12 * names.length : 0)) * 100) / 100,
+      intake: synced ? { decision: synced, rescoped: s.rescoped, risk: s.risk, repo: s.repo, surfaces: s.surfaces } : null,
+      agents: accepted ? { reviewers: s.reviewers, ...(s.advisory.length ? { advisory: s.advisory } : {}) } : null,
+      ...(accepted ? { deliverable: s.deliverable } : {}),
+      ...(s.reopen ? { reopened: { at: stamp(s.start - 600) }, ...(s.k >= 4 ? { reopen_of: `${number(s.k - 4)}-an-earlier-job` } : {}) } : {}),
+      ...(accepted && s.splits.length ? { split_issues: s.splits.map((repo, n) => ({ repo, issue: 900 + s.k * 2 + n, ref: `#${900 + s.k * 2 + n}`, queued: true })) } : {}),
+      gate: now.gate === 'pending' ? null : now.gate,
+      reviews: now.reviews,
+      cost_usd: Math.round(cost * 100) / 100,
       started: stamp(s.start + 1.5),
-      ended: done ? stamp(s.start + s.begins[STEPS.length - 1]) : null,
+      ended: TERMINAL.has(stage) ? stamp(s.start + s.begins[steps.length - 1]) : null,
     }, null, 2))
     return files
   }
@@ -99,9 +185,11 @@
   function build(seed, t) {
     const files = new Map([['config.json', JSON.stringify(D.config)]])
     const folders = []
-    const first = Math.max(0, Math.ceil((t - D.keepSeconds) / D.everySeconds))
-    for (let k = first; k * D.everySeconds <= t; k++) {
+    const n = SCENARIOS.length
+    const first = Math.max(0, (Math.floor((t - D.keepSeconds) / CYCLE) - 1) * n)
+    for (let k = first; startOf(seed, k) <= t; k++) {
       const s = script(seed, k)
+      if (s.start <= t - D.keepSeconds) continue
       const own = jobFiles(s, t)
       if (!own) continue
       folders.push(s.id)
@@ -112,12 +200,26 @@
 
   const missing = (url) => Object.assign(new Error(`${url}: HTTP 404`), { status: 404 })
 
+  // What a folder holds, as python's http.server lists it: files by name, folders with a slash.
+  function listing(built, url) {
+    if (url === 'jobs/') return built.folders.map((f) => `${f}/`)
+    const names = new Set()
+    for (const path of built.files.keys()) {
+      if (!path.startsWith(url)) continue
+      const rest = path.slice(url.length).split('/')
+      names.add(rest.length > 1 ? `${rest[0]}/` : rest[0])
+    }
+    if (!names.size) throw missing(url)
+    return [...names]
+  }
+
   // The `source` the data layer reads, in place of the server.
-  function createSource({ seed = null, speed = null, freeze = null } = {}) {
+  function createSource({ seed = null, speed = null, freeze = null, at = null } = {}) {
     const run = seed === null ? Math.floor(Math.random() * 1e6) : Math.abs(Math.floor(seed))
     const rate = speed !== null && speed > 0 ? speed : 1
     const began = performance.now()
-    const seconds = () => (freeze !== null ? Math.max(0, freeze) : D.startSeconds + ((performance.now() - began) / 1000) * rate)
+    const from = at !== null && at >= 0 ? at : D.startSeconds
+    const seconds = () => (freeze !== null ? Math.max(0, freeze) : from + ((performance.now() - began) / 1000) * rate)
     let built = null
     let builtAt = -Infinity
     // One poll reads many files; give them all the same moment.
@@ -135,12 +237,9 @@
         if (text === undefined) throw missing(url)
         return text
       },
-      async list(url) {
-        if (url === 'jobs/') return fs().folders.map((f) => `${f}/`)
-        throw missing(url)
-      },
+      async list(url) { return listing(fs(), url) },
     }
   }
 
-  OW.demo = { createSource, build, script, jobFiles, EPOCH }
+  OW.demo = { createSource, build, listing, script, jobFiles, startOf, EPOCH, CYCLE }
 })(globalThis.OpalWorks = globalThis.OpalWorks || {})

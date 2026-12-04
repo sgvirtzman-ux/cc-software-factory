@@ -132,6 +132,11 @@ factory/world/data.js
 factory/world/state.js
 factory/world/motion.js
 factory/world/demo.js
+factory/world/art.js
+factory/world/goods.js
+factory/world/cast.js
+factory/world/scene.js
+factory/world/props.js
 factory/world/render.js
 factory/world/hud.js
 factory/world/main.js

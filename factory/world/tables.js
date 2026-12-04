@@ -6,23 +6,27 @@
    trailing commas.
 
    Layout is in map units: u runs across the screen in tile widths, v down it in
-   tile heights. state.js turns them into isometric tile coordinates. */
+   tile heights. state.js turns them into isometric tile coordinates. A station's
+   `area`, a bay's `slots` and a crew member's `at` are fractions of the
+   district's rectangle; a crew `post` is in tiles from the product it works on,
+   and a lens station's `stands` are in map units from its turntable. */
 (function (OW) {
   OW.tables = /* tables:begin */ {
     "stages": [
-      { "stage": "intake", "column": "Intake", "district": "receiving", "live": true, "area": [0.06, 0.08, 0.88, 0.48] },
-      { "stage": "needs-info", "column": "Intake", "district": "receiving", "area": [0.06, 0.68, 0.88, 0.26] },
-      { "stage": "spec", "column": "Spec", "district": "blueprint", "live": true, "area": [0.08, 0.1, 0.84, 0.8] },
-      { "stage": "build", "column": "Build", "district": "forge", "live": true, "bays": true, "area": [0.06, 0.1, 0.88, 0.8] },
-      { "stage": "gate", "column": "Build", "district": "gate", "live": true, "area": [0.08, 0.1, 0.84, 0.8] },
-      { "stage": "review", "column": "Review", "district": "lens", "live": true, "bays": true, "area": [0.06, 0.1, 0.88, 0.8] },
-      { "stage": "approve", "column": "Approve", "district": "tower", "live": true, "area": [0.08, 0.1, 0.84, 0.8] },
-      { "stage": "merging", "column": "Approve", "district": "mainline", "live": true, "area": [0.08, 0.1, 0.84, 0.8] },
-      { "stage": "needs-human", "column": "Needs human", "district": "alarm", "area": [0.08, 0.1, 0.84, 0.8] },
-      { "stage": "handoff", "column": "Needs human", "district": "handoff", "area": [0.1, 0.1, 0.8, 0.8] },
-      { "stage": "merged", "column": "Done", "district": "done", "done": true, "area": [0.05, 0.08, 0.6, 0.84] },
-      { "stage": "delivered", "column": "Done", "district": "done", "done": true, "area": [0.7, 0.08, 0.25, 0.84] },
-      { "stage": "rejected", "column": "Done", "district": "scrap", "done": true, "area": [0.1, 0.1, 0.8, 0.8] }
+      { "stage": "intake", "stand": 0.4, "column": "Intake", "district": "receiving", "live": true, "area": [0.16, 0.46, 0.6, 0.3] },
+      { "stage": "needs-info", "stand": 0.5, "column": "Intake", "district": "receiving", "area": [0.1, 0.1, 0.44, 0.2] },
+      { "stage": "spec", "stand": 0.5, "column": "Spec", "district": "blueprint", "live": true, "area": [0.2, 0.34, 0.6, 0.42] },
+      { "stage": "build", "stand": 0.45, "column": "Build", "district": "forge", "live": true, "bays": true, "spacing": 3.2, "area": [0.1, 0.3, 0.84, 0.6] },
+      { "stage": "gate", "stand": 0.12, "column": "Build", "district": "gate", "live": true, "area": [0.2, 0.2, 0.6, 0.6] },
+      { "stage": "review", "stand": 0.16, "column": "Review", "district": "lens", "live": true, "bays": true, "spacing": 5.6, "area": [0.08, 0.08, 0.84, 0.84],
+        "slots": [[0.192, 0.792], [0.742, 0.792], [0.742, 0.242]] },
+      { "stage": "approve", "stand": 0.25, "column": "Approve", "district": "tower", "live": true, "area": [0.14, 0.42, 0.56, 0.5] },
+      { "stage": "merging", "stand": 0.12, "column": "Approve", "district": "mainline", "live": true, "area": [0.12, 0.2, 0.7, 0.55] },
+      { "stage": "needs-human", "stand": 0.06, "column": "Needs human", "district": "alarm", "area": [0.26, 0.34, 0.56, 0.52] },
+      { "stage": "handoff", "stand": 0.1, "column": "Needs human", "district": "handoff", "area": [0.22, 0.28, 0.6, 0.6] },
+      { "stage": "merged", "column": "Done", "district": "done", "done": true, "area": [0.12, 0.12, 0.56, 0.8] },
+      { "stage": "delivered", "column": "Done", "district": "done", "done": true, "area": [0.74, 0.3, 0.22, 0.62] },
+      { "stage": "rejected", "column": "Done", "district": "scrap", "done": true, "area": [0.2, 0.2, 0.6, 0.6] }
     ],
     "unknown": { "district": "unknown", "area": [0.1, 0.1, 0.8, 0.8] },
 
@@ -41,43 +45,78 @@
     "terminal": ["merged", "rejected", "delivered"],
 
     "reviewers": [
-      { "name": "code", "short": "code" },
-      { "name": "ux", "short": "ux" },
-      { "name": "ui", "short": "ui" },
-      { "name": "security", "short": "sec" },
-      { "name": "silent-failures", "short": "shh" },
-      { "name": "db", "short": "db" }
+      { "name": "code", "short": "code", "prop": "magnifier", "motion": "read" },
+      { "name": "ux", "short": "ux", "prop": "figure", "motion": "watch" },
+      { "name": "ui", "short": "ui", "prop": "calipers", "motion": "measure" },
+      { "name": "security", "short": "sec", "prop": "keys", "motion": "rattle" },
+      { "name": "silent-failures", "short": "shh", "prop": "stethoscope", "motion": "listen" },
+      { "name": "db", "short": "db", "prop": "clipboard", "motion": "weigh" }
     ],
+
+    "crew": {
+      "roles": [
+        { "role": "intake", "stage": "intake", "tier": "fable", "prop": "magnifier", "motion": "inspect", "post": [0.25, 1.3] },
+        { "role": "spec-writer", "stage": "spec", "tier": "opus", "prop": "pencil", "motion": "draw", "post": [-0.15, 1.35] },
+        { "role": "builder", "stage": "build", "tier": "opus", "prop": "hammer", "motion": "hammer", "post": [0.2, 1.35] },
+        { "role": "approver", "stage": "approve", "tier": "opus", "prop": "stamp", "motion": "hover", "post": [1.35, 0.3] }
+      ],
+      "tiers": { "fable": 3, "opus": 2, "sonnet": 1, "haiku": 0 },
+      "ring": { "post": 0.56, "stands": [[-1.25, -0.85], [-1.9, 0.1], [-1.3, 1.05], [1.25, -0.85], [1.9, 0.1], [1.3, 1.05]] },
+      "offDuty": [
+        { "role": "intake", "district": "receiving", "idleStage": "intake", "at": [0.86, 0.62], "pose": "doze" },
+        { "role": "spec-writer", "district": "blueprint", "idleStage": "spec", "at": [0.78, 0.8], "pose": "doze" },
+        { "role": "builder", "district": "forge", "idleStage": "build", "perFreeBay": true, "at": [[0.78, 0.12], [0.96, 0.2], [0.84, 0.34]], "pose": "break" }
+      ],
+      "people": [
+        { "who": "author", "district": "receiving", "when": "needs-info", "at": [0.3, 0.02] },
+        { "who": "driver", "district": "receiving", "when": "reopen", "at": [0.5, 1.22] },
+        { "who": "operator", "district": "alarm", "when": "needs-human", "at": [0.86, 0.8] },
+        { "who": "courier", "district": "handoff", "when": "handoff", "at": [0.86, 0.5] }
+      ],
+      "max": 48
+    },
+
+    "facets": ["intake", "spec", "build", "gate", "review", "approve", "merging"],
 
     "repoColors": ["#6c9eff", "#ff79c6", "#f1fa8c", "#2dd4bf", "#a3e635", "#a78bfa", "#7dd3fc", "#fda4af"],
 
     "districts": [
-      { "id": "receiving", "name": "Receiving Dock", "hue": "cyan", "at": [-13, 8.2], "size": [8, 6] },
-      { "id": "blueprint", "name": "Blueprint Terrace", "hue": "blue", "at": [-4.5, 6.5], "size": [6, 6] },
-      { "id": "forge", "name": "Forge Floor", "hue": "purple", "at": [5.5, 8], "size": [12, 8] },
-      { "id": "gate", "name": "Gate Arch", "hue": "blue", "at": [14, 12.5], "size": [4, 3] },
-      { "id": "lens", "name": "Lens Ring", "hue": "blue", "at": [12, 20.5], "size": [9, 7] },
-      { "id": "tower", "name": "Control Tower", "hue": "purple", "at": [12.5, 31], "size": [6, 5] },
-      { "id": "mainline", "name": "Main Line", "hue": "blue", "at": [4.5, 32], "size": [7, 4] },
-      { "id": "done", "name": "Done Shelf", "hue": "purple", "at": [-4.5, 30.5], "size": [8, 5] },
-      { "id": "handoff", "name": "Hand-off Pad", "hue": "amber", "at": [-13, 29], "size": [5, 5] },
-      { "id": "alarm", "name": "Alarm Bay", "hue": "magenta", "at": [-5.5, 19.5], "size": [9, 6], "litOnly": true },
-      { "id": "scrap", "name": "Scrap Chute", "hue": "faint", "at": [-14.5, 18], "size": [4, 4] },
-      { "id": "unknown", "name": "Unknown stage", "hue": "magenta", "at": [4.2, 21.5], "size": [4, 3], "litOnly": true, "onlyWhenUsed": true }
+      { "id": "receiving", "name": "Receiving Dock", "hue": "cyan", "at": [-12.6, 8.4], "size": [8, 6], "lift": 0.5, "walls": "xy", "wallHeight": 2.6, "hatch": ["x", 0.74] },
+      { "id": "blueprint", "name": "Blueprint Terrace", "hue": "blue", "at": [-4.2, 6.2], "size": [6, 6], "lift": 1, "walls": "xy", "wallHeight": 1.9, "hatch": ["x", 0.72] },
+      { "id": "forge", "name": "Forge Floor", "hue": "purple", "at": [5.8, 7.9], "size": [12, 8], "lift": 0.5, "walls": "xy", "wallHeight": 3, "hatch": ["x", 0.8] },
+      { "id": "gate", "name": "Gate Arch", "hue": "blue", "at": [14.3, 12.6], "size": [4, 3.5], "lift": 0.5, "walls": "", "hatch": ["floor", 0.5, 0.5] },
+      { "id": "lens", "name": "Lens Ring", "hue": "blue", "at": [10.2, 21], "size": [12, 12], "lift": 0.5, "walls": "xy", "wallHeight": 2.1, "hatch": ["x", 0.4] },
+      { "id": "tower", "name": "Control Tower", "hue": "purple", "at": [12.6, 30.9], "size": [6, 5], "lift": 0.5, "walls": "", "hatch": ["floor", 0.84, 0.5] },
+      { "id": "mainline", "name": "Main Line", "hue": "blue", "at": [4.2, 32], "size": [8, 4], "lift": 0.5, "walls": "", "hatch": ["floor", 0.9, 0.2] },
+      { "id": "done", "name": "Done Shelf", "hue": "purple", "at": [-5, 30], "size": [8, 5], "lift": 0.5, "walls": "x", "wallHeight": 2.3, "hatch": ["x", 0.9] },
+      { "id": "handoff", "name": "Hand-off Pad", "hue": "amber", "at": [-13.2, 28.4], "size": [5, 5], "lift": 0.5, "walls": "", "hatch": ["floor", 0.8, 0.2] },
+      { "id": "alarm", "name": "Alarm Bay", "hue": "magenta", "at": [-5.5, 19.2], "size": [9, 6], "lift": 0.5, "walls": "xy", "wallHeight": 2.2, "hatch": ["x", 0.8], "litOnly": true },
+      { "id": "scrap", "name": "Scrap Chute", "hue": "faint", "at": [-14.8, 18.2], "size": [4, 4], "lift": 0.25, "walls": "", "hatch": ["floor", 0.5, 0.5] },
+      { "id": "unknown", "name": "Unknown stage", "hue": "magenta", "at": [1.2, 23.6], "size": [4, 3], "lift": 0.5, "walls": "", "hatch": ["floor", 0.5, 0.5], "litOnly": true, "onlyWhenUsed": true }
     ],
-    "harbor": { "name": "Harbor", "at": [1.2, 36.4], "size": [9, 3] },
+    "harbor": {
+      "name": "Harbor",
+      "bay": [[-10.5, 41], [-9.7, 36.6], [-7.6, 35.7], [-3, 35.3], [2, 35.3], [6.6, 35.5], [9.4, 36.1], [10.7, 37.4], [11.2, 41]],
+      "caption": [3.2, 36.9],
+      "docks": [[-0.6, 35.75], [1.9, 35.8], [4.4, 35.9], [6.9, 36.1]],
+      "exit": [3.5, 40.6]
+    },
     "island": { "at": [-1, 20.2], "radius": [18.4, 18.6], "power": 2.6, "depth": 1.6 },
 
     "joints": {
-      "tube": [-18.7, 10.2, 0],
+      "tube": [-17.5, 10.7, 0.9],
       "hub": [0.5, 15.5, 0],
-      "dock": [-4.5, 35, 0],
-      "rail-1": [8.6, 17.4, 2.4],
-      "rail-2": [5, 14.4, 3],
-      "rail-3": [4.6, 11.4, 2.4]
+      "dock": [-0.6, 34.6, 0],
+      "quay": [-9.2, 34.3, 0],
+      "rail-0": [9.6, 17.6, 0],
+      "rail-0u": [9.6, 17.6, 3.1],
+      "rail-1": [7.7, 16.5, 3.1],
+      "rail-2": [6, 13.8, 3.3],
+      "rail-3u": [5.45, 10.95, 3.1],
+      "rail-3": [5.45, 10.95, 0]
     },
     "edges": [
-      ["tube", "intake", "belt"],
+      ["tube", "intake", "tube"],
       ["intake", "spec", "belt"],
       ["spec", "build", "belt"],
       ["build", "gate", "belt"],
@@ -87,7 +126,8 @@
       ["merging", "dock", "belt"],
       ["dock", "merged", "belt"],
       ["dock", "delivered", "belt"],
-      ["dock", "handoff", "belt"],
+      ["dock", "quay", "belt"],
+      ["quay", "handoff", "belt"],
       ["intake", "needs-info", "belt"],
       ["hub", "needs-human", "rescue"],
       ["hub", "build", "rescue"],
@@ -97,18 +137,21 @@
       ["needs-info", "rejected", "chute"],
       ["needs-human", "rejected", "chute"],
       ["handoff", "rejected", "chute"],
-      ["review", "rail-1", "rail"],
+      ["review", "rail-0", "rail"],
+      ["rail-0", "rail-0u", "rail"],
+      ["rail-0u", "rail-1", "rail"],
       ["rail-1", "rail-2", "rail"],
-      ["rail-2", "rail-3", "rail"],
+      ["rail-2", "rail-3u", "rail"],
+      ["rail-3u", "rail-3", "rail"],
       ["rail-3", "build", "rail"]
     ],
     "routes": {
-      "review>build": ["review", "rail-1", "rail-2", "rail-3", "build"],
+      "review>build": ["review", "rail-0", "rail-0u", "rail-1", "rail-2", "rail-3u", "rail-3", "build"],
       "gate>needs-human": ["gate", "build", "hub", "needs-human"],
       "approve>needs-human": ["approve", "merging", "hub", "needs-human"]
     },
 
-    "product": { "spacing": 2.3, "compactScale": 0.55 },
+    "product": { "spacing": 2.3, "compactScale": 0.55, "slowRisk": "high", "slowBy": 1.35 },
 
     "timing": {
       "pollMs": 2000,
@@ -121,29 +164,55 @@
       "catchUpSpeed": 2,
       "settleMs": 450,
       "fadeMs": 500,
-      "pulseMs": 1600
+      "pulseMs": 1600,
+      "lightMs": 900,
+      "walkTilesPerSecond": 2.8,
+      "crewFadeMs": 320,
+      "saluteMs": 700,
+      "sealMs": 650,
+      "sweepMs": 1100,
+      "bounceMs": 900,
+      "stampMs": 900,
+      "letterMs": 1800,
+      "coinMs": 900,
+      "circleMs": 3000,
+      "craneMs": 1600,
+      "boatMs": 5200,
+      "maxParticles": 320,
+      "maxEffects": 48,
+      "flashHz": 2
     },
 
     "demo": {
-      "startSeconds": 240,
-      "everySeconds": 30,
+      "startSeconds": 330,
+      "minGapSeconds": 24,
+      "liveShare": 3,
       "keepSeconds": 900,
       "config": {
         "concurrency": 3,
         "max_rounds": 3,
         "done_compact_days": 0.002,
         "done_hide_days": 0.006,
+        "repos": { "calc-core": {}, "calc-web": {}, "calc-cli": {} },
         "routing": {
           "low": { "code": "sonnet" },
-          "medium": { "code": "sonnet", "silent-failures": "sonnet" }
+          "medium": { "code": "sonnet", "silent-failures": "sonnet" },
+          "high": { "code": "opus", "silent-failures": "sonnet" }
         },
-        "surface_reviewers": { "ui": { "ux": "sonnet", "ui": "sonnet" } },
-        "advisory_reviewers": ["silent-failures"]
+        "surface_reviewers": {
+          "ui": { "ux": "sonnet", "ui": "sonnet" },
+          "security": { "security": "opus" },
+          "db": { "db": "opus" }
+        },
+        "deliverable_surfaces": { "files": ["db"], "both": ["db"] },
+        "advisory_reviewers": ["silent-failures", "db"]
       },
       "scenarios": [
         {
           "name": "clean",
           "what": "a clean code job, intake to merged, in about 90 seconds",
+          "job": { "risk": "low", "surfaces": [] },
+          "titles": ["Demo: add a subtract function", "Demo: add a percent key", "Demo: add a clear button"],
           "steps": [
             { "stage": "intake", "seconds": 10 },
             { "stage": "spec", "seconds": 12 },
@@ -154,23 +223,219 @@
             { "stage": "merging", "seconds": 10 },
             { "stage": "merged", "seconds": 0 }
           ]
+        },
+        {
+          "name": "gate-fail",
+          "what": "the gate fails, the builder reworks it, the gate passes",
+          "job": { "risk": "medium", "surfaces": [] },
+          "titles": ["Demo: round results to two decimals", "Demo: handle very large numbers"],
+          "steps": [
+            { "stage": "intake", "seconds": 10 },
+            { "stage": "spec", "seconds": 12 },
+            { "stage": "build", "seconds": 22 },
+            { "stage": "gate", "seconds": 6, "gate": "FAIL" },
+            { "stage": "build", "seconds": 14 },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 18 },
+            { "stage": "approve", "seconds": 8 },
+            { "stage": "merging", "seconds": 10 },
+            { "stage": "merged", "seconds": 0 }
+          ]
+        },
+        {
+          "name": "files",
+          "what": "a files job: a canister, handed off, then delivered when a person has run it",
+          "job": { "risk": "low", "surfaces": [], "deliverable": "files" },
+          "titles": ["Demo: export last month's totals as CSV", "Demo: backfill the missing order dates"],
+          "steps": [
+            { "stage": "intake", "seconds": 10 },
+            { "stage": "spec", "seconds": 12 },
+            { "stage": "build", "seconds": 22 },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 18 },
+            { "stage": "approve", "seconds": 8 },
+            { "stage": "merging", "seconds": 6 },
+            { "stage": "handoff", "seconds": 30 },
+            { "stage": "delivered", "seconds": 0 }
+          ]
+        },
+        {
+          "name": "needs-info",
+          "what": "intake asks the author a question, the answer arrives, the job is accepted",
+          "job": { "risk": "medium", "surfaces": [] },
+          "titles": ["Demo: make the totals more useful", "Demo: improve the history page"],
+          "steps": [
+            { "stage": "intake", "seconds": 10, "decision": "NEEDS-INFO" },
+            { "stage": "needs-info", "seconds": 26 },
+            { "stage": "intake", "seconds": 8 },
+            { "stage": "spec", "seconds": 12 },
+            { "stage": "build", "seconds": 22 },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 18 },
+            { "stage": "approve", "seconds": 8 },
+            { "stage": "merging", "seconds": 10 },
+            { "stage": "merged", "seconds": 0 }
+          ]
+        },
+        {
+          "name": "high-risk",
+          "what": "a high-risk job with ui, security and db surfaces: all six lens stations staffed, two on trial",
+          "job": { "risk": "high", "surfaces": ["ui", "security", "db"] },
+          "titles": ["Demo: let people sign in and save results", "Demo: share a result by link"],
+          "steps": [
+            { "stage": "intake", "seconds": 12 },
+            { "stage": "spec", "seconds": 14 },
+            { "stage": "build", "seconds": 28 },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 30 },
+            { "stage": "approve", "seconds": 10 },
+            { "stage": "merging", "seconds": 10 },
+            { "stage": "merged", "seconds": 0 }
+          ]
+        },
+        {
+          "name": "rejected",
+          "what": "intake rejects the issue: down the scrap chute",
+          "job": { "risk": "low", "surfaces": [] },
+          "titles": ["Demo: add a crypto miner", "Demo: rewrite everything in one go"],
+          "steps": [
+            { "stage": "intake", "seconds": 12, "decision": "REJECT" },
+            { "stage": "rejected", "seconds": 0 }
+          ]
+        },
+        {
+          "name": "changes",
+          "what": "a blocking reviewer wants changes: the rework rail, then a second round that passes",
+          "job": { "risk": "low", "surfaces": ["ui"] },
+          "titles": ["Demo: show a history of results on the page", "Demo: add keyboard shortcuts"],
+          "steps": [
+            { "stage": "intake", "seconds": 10 },
+            { "stage": "spec", "seconds": 12 },
+            { "stage": "build", "seconds": 24 },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 18, "verdicts": { "code": "CHANGES" } },
+            { "stage": "build", "seconds": 14 },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 16 },
+            { "stage": "approve", "seconds": 8 },
+            { "stage": "merging", "seconds": 10 },
+            { "stage": "merged", "seconds": 0 }
+          ]
+        },
+        {
+          "name": "reopened",
+          "what": "a reopened ticket: it arrives by the return truck, not the tube",
+          "job": { "risk": "low", "surfaces": [], "reopen": true },
+          "titles": ["Demo: the clear button leaves the last result", "Demo: percent of zero shows an error"],
+          "steps": [
+            { "stage": "intake", "seconds": 10 },
+            { "stage": "spec", "seconds": 12 },
+            { "stage": "build", "seconds": 24 },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 20 },
+            { "stage": "approve", "seconds": 8 },
+            { "stage": "merging", "seconds": 10 },
+            { "stage": "merged", "seconds": 0 }
+          ]
+        },
+        {
+          "name": "both",
+          "what": "code and files: a gem with a canister; the gem merges, the canister waits for a person",
+          "job": { "risk": "medium", "surfaces": [], "deliverable": "both" },
+          "titles": ["Demo: add a currency column and fill it in", "Demo: store results and migrate the old ones"],
+          "steps": [
+            { "stage": "intake", "seconds": 10 },
+            { "stage": "spec", "seconds": 12 },
+            { "stage": "build", "seconds": 24 },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 20 },
+            { "stage": "approve", "seconds": 8 },
+            { "stage": "merging", "seconds": 8 },
+            { "stage": "handoff", "seconds": 28 },
+            { "stage": "merged", "seconds": 0 }
+          ]
+        },
+        {
+          "name": "advisory-changes",
+          "what": "a reviewer on trial wants changes: the job is not sent back",
+          "job": { "risk": "medium", "surfaces": [] },
+          "titles": ["Demo: explain a divide-by-zero in plain words", "Demo: remember the last result"],
+          "steps": [
+            { "stage": "intake", "seconds": 10 },
+            { "stage": "spec", "seconds": 12 },
+            { "stage": "build", "seconds": 24 },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 20, "verdicts": { "silent-failures": "CHANGES" } },
+            { "stage": "approve", "seconds": 8 },
+            { "stage": "merging", "seconds": 10 },
+            { "stage": "merged", "seconds": 0 }
+          ]
+        },
+        {
+          "name": "split",
+          "what": "an issue that spans repos: the splitter peels off a parcel for each other repo",
+          "job": { "risk": "medium", "surfaces": [], "splits": 2 },
+          "titles": ["Demo: add a square root key everywhere", "Demo: one rounding rule for every app"],
+          "steps": [
+            { "stage": "intake", "seconds": 12 },
+            { "stage": "spec", "seconds": 12 },
+            { "stage": "build", "seconds": 24 },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 20 },
+            { "stage": "approve", "seconds": 8 },
+            { "stage": "merging", "seconds": 10 },
+            { "stage": "merged", "seconds": 0 }
+          ]
+        },
+        {
+          "name": "unknown-stage",
+          "what": "a stage this page has never heard of: the error plate and the banner",
+          "job": { "risk": "low", "surfaces": [] },
+          "titles": ["Demo: make the page readable on a phone"],
+          "steps": [
+            { "stage": "intake", "seconds": 10 },
+            { "stage": "spec", "seconds": 12 },
+            { "stage": "build", "seconds": 20 },
+            { "stage": "teleporting", "seconds": 14, "unknown": true },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 18 },
+            { "stage": "approve", "seconds": 8 },
+            { "stage": "merging", "seconds": 10 },
+            { "stage": "merged", "seconds": 0 }
+          ]
+        },
+        {
+          "name": "rescoped",
+          "what": "intake cuts the job down to size: a chamfer on the crystal",
+          "job": { "risk": "low", "surfaces": ["ui"], "rescoped": true },
+          "titles": ["Demo: redesign the whole calculator", "Demo: add themes, fonts and a dark mode"],
+          "steps": [
+            { "stage": "intake", "seconds": 12 },
+            { "stage": "spec", "seconds": 12 },
+            { "stage": "build", "seconds": 24 },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 20 },
+            { "stage": "approve", "seconds": 8 },
+            { "stage": "merging", "seconds": 10 },
+            { "stage": "merged", "seconds": 0 }
+          ]
+        },
+        {
+          "name": "escalated",
+          "what": "the approver hands the call to a person, who merges the PR",
+          "job": { "risk": "medium", "surfaces": [] },
+          "titles": ["Demo: change how rounding works for money"],
+          "steps": [
+            { "stage": "intake", "seconds": 10 },
+            { "stage": "spec", "seconds": 12 },
+            { "stage": "build", "seconds": 24 },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 20 },
+            { "stage": "approve", "seconds": 8, "decision": "ESCALATE" },
+            { "stage": "needs-human", "seconds": 30 },
+            { "stage": "merged", "seconds": 0 }
+          ]
         }
-      ],
-      "variants": [
-        { "risk": "low", "surfaces": [] },
-        { "risk": "low", "surfaces": ["ui"] },
-        { "risk": "medium", "surfaces": [] }
-      ],
-      "titles": [
-        "Demo: add a subtract function",
-        "Demo: show a history of results on the page",
-        "Demo: round results to two decimals",
-        "Demo: add a clear button",
-        "Demo: explain a divide-by-zero in plain words",
-        "Demo: remember the last result",
-        "Demo: add keyboard shortcuts",
-        "Demo: make the page readable on a phone",
-        "Demo: add a percent key"
       ]
     }
   } /* tables:end */

@@ -204,7 +204,10 @@
       flag: flag(stage, kind),
       hint: hint(job, stage, kind),
       reopen: reopen(job),
+      // The other repos' parts of an issue that spans repos: one small parcel each, in that repo's color.
       splits: Array.isArray(job.split_issues) ? job.split_issues.length : 0,
+      splitColors: (Array.isArray(job.split_issues) ? job.split_issues : [])
+        .map((part) => (part && typeof part.repo === 'string' && part.repo ? repoColor(config, part.repo) : null)),
       pr: job.pr || null,
       branch: job.branch || null,
       rounds: null,
