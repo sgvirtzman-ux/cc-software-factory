@@ -3,7 +3,8 @@
 route: risk and intake's surfaces pick the reviewers; `deliverable_surfaces`
 adds `db` to every job that delivers files; `advisory_reviewers` marks the ones
 on trial. job: advisory CHANGES never send a job back or hold it from approval,
-but the round still waits for them. The agent files match config.json."""
+but the round still waits for them. The agent files, the dashboard and the
+world page match config.json."""
 import json, os, re, sys
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -135,5 +136,8 @@ check("intake defines every configured surface",
       all(re.search(rf"`{s}` if ", intake) for s in cfg["surface_reviewers"]), list(cfg["surface_reviewers"]))
 dash = (f.repo / "factory/dashboard.html").read_text()
 check("the dashboard orders every routed reviewer's file", all(f"'review-{r}'" in dash for r in routed), routed)
+# Opal Works draws a lens station and a verdict chip per reviewer from this table.
+world = (f.repo / "factory/world/tables.js").read_text()
+check("the world page knows every routed reviewer", all(f'{{ "name": "{r}", "short": "' in world for r in routed), routed)
 
 check.finish()
