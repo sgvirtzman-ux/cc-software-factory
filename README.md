@@ -140,7 +140,7 @@ factory/
   lib/deliverables.py         files a job hands over instead of code: SQL scripts, data
   dashboard.html              Opal, the board
   world.html                  Opal Works, the same jobs as an island to watch (read-only)
-  world/                      its scripts: data, world state, the art and the cast, and the demo
+  world/                      its scripts: data, world state, the alarm, the art and the cast, the demo
   assets/                     Opal's mark and wordmark (SVG), favicon and bundled Inter font
 tools/safe-sqlcmd/            read-only SQL Server query helper that never prints credentials
 docs/assets/                  Opal logo lockups for this README (light and dark themes)
@@ -304,11 +304,31 @@ a reviewer on trial. A failed gate bounces the product back to its bench, and
 a reviewer's CHANGES sends it back over the rework rail with a patch for the
 round. When a job merges, the crew that worked on it gather at the quay and it
 leaves by boat. People appear only where a human is involved. Hover or focus a
-product to see its journey; click it for the card's details. Add `?demo=1` to
-watch a scripted demo instead of your jobs: it plays every case in turn
-(`&seed=<n>` repeats a run, `&speed=<x>` runs it faster, `&at=<seconds>` starts
-it there, `&freeze=<seconds>` holds one moment still). The escalation alarm,
-sound and a kiosk mode are still to come.
+product to see its journey; click it for the card's details.
+
+A job that needs a human is an accident on the factory floor, one per cause: a
+locked vault at the bench when the builder is blocked (a key sign when it asks
+for live data), a short circuit at the gate arch, a jam at the lens ring when
+the review rounds run out, a fork in the line when the approver hands you the
+call, a dropped crate at the loading dock when the merge fails. A siren
+follows (a slowly turning cone of light and a shift in the island's color,
+never a strobe), and a rescue cart carries the product to the Alarm Bay. There
+the alarm settles to one slow beacon pulse per waiting job, for as long as it
+waits; the top left of the page says which jobs wait, why, and what the
+board's card would tell you to do. When you give feedback, reject the job or
+merge its PR, the operator walks in and the island goes calm again. A job
+that is ready for a PR or a hand-off waits on its own pad with a courier and
+no alarm. If the page can't read the factory (the server stopped), the lights
+go down and a lantern says why; they come back when it can.
+
+**Tour** (bottom left, or `T`) lets the camera move in on whatever just
+happened and return to the overview; an escalation always takes it.
+`?camera=tour` starts that way. Add `?demo=1` to watch a scripted demo
+instead of your jobs: it plays every case in turn (`&seed=<n>` repeats a run,
+`&speed=<x>` runs it faster, `&at=<seconds>` starts it there,
+`&freeze=<seconds>` holds one moment still). `?debug=1` adds a panel that can
+force a demo job to any stage or cause, cut the power, and hold the demo's
+clock. Sound and a kiosk mode are still to come.
 
 Finished jobs don't pile up in Done forever. `done_compact_days` in
 `config.json` (default 3) shrinks a card to its top row, title and links that

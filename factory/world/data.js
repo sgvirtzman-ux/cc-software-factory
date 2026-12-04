@@ -406,6 +406,8 @@
         view.verdicts = verdictsFromJob(view, job)
       }
       if (DECIDING.has(view.stage)) work.push(decision(view))
+      // Back at work: whatever was decided before is history, and the next decision.md is read afresh.
+      else for (const key of decisionCache.keys()) if (key.startsWith(`${view.id}/`)) decisionCache.delete(key)
       if (view.kind !== 'code' && !NO_FILES_YET.has(view.stage)) {
         work.push(filesCount(view).then((n) => { view.filesCount = n }))
       }

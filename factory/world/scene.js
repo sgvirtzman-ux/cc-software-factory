@@ -92,7 +92,7 @@
   const PATHS = {
     belt: { bed: mix(C.lifted, C.blue, 0.3), top: mix(C.line, C.blue, 0.26), width: 0.66 },
     chute: { bed: mix(C.line, C.lifted, 0.3), top: mix(C.charcoal, C.card, 0.6), width: 0.34 },
-    // The rescue cart's track: two thin rails, quiet until phase 3 runs a cart on it.
+    // The rescue cart's track: two thin rails, from the hub to wherever a job can get stuck.
     rescue: { rails: mix(C.line, C.lifted, 0.55), width: 0.34 },
   }
 
@@ -687,7 +687,7 @@
       pen.at(dx + 0.35, dy - 0.2, z + 1.05, (c) => { c.beginPath(); c.arc(0, 0, 4.2, 0, Math.PI * 2); c.fillStyle = pen.emit(WARM, 0.1); c.fill() })
       pen.glow(dx + 0.35, dy - 0.2, z + 1.05, 1.2, C.amber, 0.22)
       pen.pool(px + w / 2, py + dd / 2, z, 3, C.magenta, 0.12)
-      return { beacon: { x: bx, y: by, z: z + 2.74 }, panel: { x: wx, y: wy, z: z + 1.35 } }
+      return { beacon: { x: bx, y: by, z: z + 2.74 }, panel: { x: wx, y: wy, z: z + 1.35 }, pad: { x: px + w / 2, y: py + dd / 2 } }
     },
 
     scrap(pen, d, { L, z }) {
@@ -723,6 +723,17 @@
     },
   }
 
+  // Where a district's siren lamp sits: on the corner of its back walls, or on the gate's lintel.
+  // The Alarm Bay and the tower have lamps of their own; the Hand-off Pad never has one.
+  function sirenSpot(d, wall) {
+    const r = d.rect
+    if (d.id === 'alarm') return null
+    if (d.id === 'gate') return { x: r.x + r.w / 2, y: r.y + r.h / 2, z: d.lift + GATE.top + 0.46 }
+    if (d.walls.includes('x') && d.walls.includes('y')) return { x: r.x + wall / 2, y: r.y + wall / 2, z: d.lift + d.wallHeight }
+    if (d.walls.includes('x')) return { x: r.x + wall / 2, y: r.y + 0.9, z: d.lift + d.wallHeight }
+    return null
+  }
+
   // Tall things that stand above a district's walls, for the area its light covers: [x, y, w, d, top].
   const TALL = { forge: (r, w) => [r.x + w, r.y + w, 2.6, 2.4, 4.9], tower: (r) => [r.x + r.w - 3, r.y + 0.1, 2.8, 2.8, 7.4] }
 
@@ -750,6 +761,12 @@
     const ctx = { L, z, hue, pads: world.pads.filter((p) => p.district === d.id), rings: d.id === 'lens' ? world.rings : [], occluders: out.occluders }
     const fixtures = ROOMS[d.id] ? ROOMS[d.id](pen, d, ctx) : null
     if (fixtures) out.fixtures[d.id] = fixtures
+    // The housing of its siren lamp. The lamp itself is the renderer's, and dark unless a job needs a human.
+    const spot = sirenSpot(d, geo.wall)
+    if (spot) {
+      pen.drum(spot.x, spot.y, spot.z, 0.14, 0.1, mix(STEEL, C.white, 0.14))
+      out.beacons.push({ x: spot.x, y: spot.y, z: spot.z + 0.1, district: d.id })
+    }
     caption(pen, d.name, r.x + r.w, r.y + r.h, 0, true)
 
     // What this district lights: its box up to the top of its walls, and anything taller in it.
@@ -840,7 +857,7 @@
   // Draw the whole of the scenery with this pen. -> what the renderer needs to know about it.
   function bake(pen, world, size, guard) {
     const { geo, pieces } = plan()
-    const out = { occluders: [], hulls: new Map(), fixtures: {}, falls: [], belts: [] }
+    const out = { occluders: [], hulls: new Map(), fixtures: {}, falls: [], belts: [], beacons: [] }
     if (!pen.light) guard('the sky', () => sky(pen, size))
     guard('the island', () => { out.falls = island(pen, size) })
     guard('the outcrops', () => outcrops(pen))

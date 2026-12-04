@@ -64,11 +64,15 @@
     background: none; cursor: pointer; pointer-events: auto;
   }
 
-  /* Title plate, top left: the job in focus. */
+  /* Top left: the title plate for the job in focus, and under it who is waiting for a person. */
+  .left {
+    position: fixed; top: 16px; left: 16px; display: grid; gap: 8px; justify-items: start;
+    max-width: min(460px, calc(100vw - 32px)); pointer-events: none;
+  }
   .plate {
-    position: fixed; top: 16px; left: 16px; width: max-content; max-width: min(460px, calc(100vw - 32px));
+    position: relative; width: max-content; max-width: 100%;
     padding: 11px 16px 12px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
-    background: color-mix(in srgb, var(--charcoal) 88%, transparent); pointer-events: none;
+    background: color-mix(in srgb, var(--charcoal) 88%, transparent);
   }
   .plate::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; opacity: .8; background: var(--hairline); }
   .plate-kicker { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
@@ -79,8 +83,49 @@
   }
   .plate-sub { font-size: 13px; color: var(--muted); }
   .plate-row { display: flex; align-items: center; gap: 12px; margin-top: 9px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
-  .plate.human { border-color: var(--human); }
-  .plate.human .plate-sub { color: var(--human); }
+  .plate-hint { margin-top: 5px; font-family: var(--mono); font-size: 11px; line-height: 1.55; color: var(--muted); overflow-wrap: anywhere; }
+  .plate-hint:empty { display: none; }
+  /* A job that needs a human turns the plate magenta, and says why in words. */
+  .plate.human { border-color: var(--human); background: color-mix(in srgb, var(--human) 9%, var(--charcoal)); }
+  .plate.human::before { background: var(--human); opacity: 1; }
+  .plate.human .plate-sub { color: color-mix(in srgb, var(--human) 62%, #fff); font-weight: 600; }
+
+  /* Waiting for a person: every job in the Alarm Bay and on the Hand-off Pad, with what to do about it. */
+  .alerts { display: grid; gap: 5px; justify-items: start; max-width: 100%; }
+  .alerts-head {
+    display: flex; align-items: center; gap: 7px; padding: 2px 10px 2px 8px; border-radius: 999px;
+    background: color-mix(in srgb, var(--charcoal) 88%, transparent); border: 1px solid var(--line);
+    font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--muted);
+  }
+  .alerts-head.human { border-color: var(--human); color: color-mix(in srgb, var(--human) 62%, #fff); }
+  .alerts-head .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--changes); }
+  .alerts-head.human .lamp { background: var(--human); animation: pulse 2s ease-in-out infinite; }
+  .alerts ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; justify-items: start; max-width: 100%; }
+  .alert {
+    display: grid; gap: 1px; max-width: 100%; padding: 5px 11px 6px; text-align: left; cursor: pointer; pointer-events: auto;
+    border: 1px solid var(--line); border-left: 3px solid var(--changes); border-radius: 8px;
+    background: color-mix(in srgb, var(--charcoal) 88%, transparent); font-size: 12.5px; color: var(--text);
+  }
+  .alert:hover { background: var(--card-hover); }
+  .alert.human { border-left-color: var(--human); }
+  .alert .do { font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+  .alerts .more { font-family: var(--mono); font-size: 11px; color: var(--faint); padding-left: 4px; }
+
+  /* The factory can't be read: a lantern swings from the top of the page with the reason. */
+  .outage {
+    position: fixed; top: 0; left: 50%; width: max-content; max-width: min(520px, calc(100vw - 32px));
+    transform-origin: 50% 0; transform: translateX(-50%); padding-top: 26px; text-align: center;
+    animation: swing 5s ease-in-out infinite;
+  }
+  .outage::before { content: ""; position: absolute; top: 0; left: 50%; width: 1.5px; height: 26px; background: var(--faint); }
+  .outage-body {
+    padding: 9px 16px 10px; border: 1px solid var(--changes); border-radius: 12px;
+    background: var(--charcoal); box-shadow: 0 0 34px -6px color-mix(in srgb, var(--changes) 55%, transparent);
+  }
+  .outage-title { display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700; color: var(--changes); }
+  .outage-title .flame { width: 9px; height: 12px; border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%; background: var(--changes); }
+  .outage-text { margin-top: 2px; font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+  @keyframes swing { 0%, 100% { transform: translateX(-50%) rotate(-2.4deg); } 50% { transform: translateX(-50%) rotate(2.4deg); } }
   .coins { display: inline-flex; gap: 5px; }
   .coin { width: 16px; height: 16px; border-radius: 50%; border: 1.5px dashed var(--faint); }
   .coin.used {
@@ -101,6 +146,28 @@
   .corner { position: fixed; display: flex; align-items: center; gap: 12px; }
   .corner.top-right { top: 16px; right: 16px; }
   .corner.bottom-right { bottom: 16px; right: 16px; }
+  .corner.bottom-left { bottom: 16px; left: 16px; }
+  .pill[aria-pressed="true"] { background: linear-gradient(var(--card-hover), var(--card-hover)) padding-box, var(--hairline) border-box; box-shadow: 0 0 14px -3px var(--opal-cyan); }
+  .camera { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+
+  /* ?debug=1: take hold of the demo, cut the power, see the numbers. */
+  .debug {
+    position: fixed; left: 16px; bottom: 62px; width: min(340px, calc(100vw - 32px)); max-height: calc(100vh - 240px); overflow: auto;
+    padding: 10px 12px 12px; border: 1px dashed var(--faint); border-radius: 10px; background: var(--panel);
+    font-family: var(--mono); font-size: 11px; color: var(--muted); display: grid; gap: 8px;
+  }
+  .debug h2 { margin: 0; font: inherit; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+  .debug .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .debug .row > span:first-child { width: 56px; color: var(--faint); }
+  .debug button, .debug select {
+    font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 5px; padding: 2px 7px; cursor: pointer;
+  }
+  .debug select { max-width: 150px; }
+  .debug button:hover:not(:disabled) { border-color: var(--muted); }
+  .debug button:disabled, .debug select:disabled { opacity: .45; cursor: default; }
+  .debug button[aria-pressed="true"] { border-color: var(--changes); color: var(--changes); }
+  .debug pre { margin: 6px 0 0; max-height: 180px; overflow: auto; font-size: 10px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .debug summary { cursor: pointer; }
   .pill {
     display: inline-block; padding: 6px 15px; border: 1px solid transparent; border-radius: 999px;
     background: linear-gradient(var(--charcoal), var(--charcoal)) padding-box, var(--hairline) border-box;
@@ -213,15 +280,17 @@
 
   @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
   @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
-  @media (prefers-reduced-motion: reduce) { .coin.now, .chip.wait { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .coin.now, .chip.wait, .alerts-head.human .lamp, .outage { animation: none; } }
 
   /* No canvas to draw on: the list is the page. */
   .no-canvas { overflow: auto; }
-  .no-canvas #world, .no-canvas .products, .no-canvas .corner.bottom-right, .no-canvas #items-close { display: none; }
-  .no-canvas .tray { position: static; width: auto; max-height: none; margin: 150px 16px 16px; }
+  .no-canvas #world, .no-canvas .products, .no-canvas .corner.bottom-right, .no-canvas .corner.bottom-left, .no-canvas #items-close { display: none; }
+  .no-canvas .left { position: static; margin: 16px; }
+  .no-canvas .tray { position: static; width: auto; max-height: none; margin: 16px; }
 
   @media (max-width: 640px) {
-    .plate { top: 52px; padding: 9px 12px 10px; }
+    .left { top: 52px; left: 12px; }
+    .plate { padding: 9px 12px 10px; }
     .plate-title { font-size: 17px; }
     .corner.top-right { top: 12px; right: 12px; left: 12px; justify-content: flex-end; }
     .panel { top: 12px; right: 12px; max-height: calc(100vh - 24px); }
@@ -236,17 +305,26 @@
 <canvas id="world" aria-hidden="true"></canvas>
 <div id="products" class="products" role="group" aria-label="Jobs on the island"></div>
 
-<section class="plate" id="plate" aria-label="Job in focus">
-  <div class="plate-kicker" id="plate-kicker">Opal Works</div>
-  <div class="plate-title" id="plate-title">Connecting…</div>
-  <div class="plate-sub" id="plate-sub"></div>
-  <div class="plate-row" id="plate-row" hidden>
-    <span class="coins" id="plate-coins" role="img"></span>
-    <span class="lives" id="plate-lives"></span>
-    <span class="cost" id="plate-cost"></span>
-    <span class="risk" id="plate-risk"></span>
-  </div>
-</section>
+<div class="left">
+  <section class="plate" id="plate" aria-label="Job in focus">
+    <div class="plate-kicker" id="plate-kicker">Opal Works</div>
+    <div class="plate-title" id="plate-title">Connecting…</div>
+    <div class="plate-sub" id="plate-sub"></div>
+    <div class="plate-hint" id="plate-hint"></div>
+    <div class="plate-row" id="plate-row" hidden>
+      <span class="coins" id="plate-coins" role="img"></span>
+      <span class="lives" id="plate-lives"></span>
+      <span class="cost" id="plate-cost"></span>
+      <span class="risk" id="plate-risk"></span>
+    </div>
+  </section>
+  <!-- Who is waiting for a person, and what to do about it: the board's words for the card. -->
+  <nav class="alerts" id="alerts" aria-label="Waiting for a person" hidden>
+    <div class="alerts-head" id="alerts-head"></div>
+    <ul id="alerts-list"></ul>
+  </nav>
+</div>
+<div class="sr" id="alerts-live" role="status" aria-live="polite"></div>
 
 <nav class="corner top-right" aria-label="Opal Works">
   <span class="demo-tag" id="demo-tag" hidden title="Scripted jobs, not the real factory">Demo</span>
@@ -254,6 +332,18 @@
   <a class="pill" href="dashboard.html" title="The board: run the factory from there">Board</a>
 </nav>
 <div id="banner" class="banners" role="alert"></div>
+<div class="outage" id="outage" role="alert" hidden>
+  <div class="outage-body">
+    <div class="outage-title"><span class="flame" aria-hidden="true"></span><span id="outage-title">Connection lost</span></div>
+    <div class="outage-text" id="outage-text"></div>
+  </div>
+</div>
+
+<div class="corner bottom-left">
+  <button class="pill" id="tour-toggle" type="button" aria-pressed="false" title="Tour: the camera moves in on whatever just happened (T)">Tour</button>
+  <span class="camera" id="camera-mode">overview</span>
+</div>
+<aside class="debug" id="debug" aria-label="Debug" hidden></aside>
 
 <div class="corner bottom-right">
   <button class="pill" id="items-toggle" type="button" aria-expanded="false" aria-controls="items">Items</button>
@@ -295,6 +385,7 @@
 <script src="world/data.js"></script>
 <script src="world/state.js"></script>
 <script src="world/motion.js"></script>
+<script src="world/alarm.js"></script>
 <script src="world/demo.js"></script>
 <script src="world/art.js"></script>
 <script src="world/goods.js"></script>
@@ -303,6 +394,7 @@
 <script src="world/props.js"></script>
 <script src="world/render.js"></script>
 <script src="world/hud.js"></script>
+<script src="world/debug.js"></script>
 <script src="world/main.js"></script>
 </body>
 </html>

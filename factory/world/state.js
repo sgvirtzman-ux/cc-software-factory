@@ -76,14 +76,17 @@
     return built
   }
 
-  // The district under a point, for the height a product rides at.
-  function liftAt(x, y) {
+  // The district under a point, or null on open ground.
+  function districtAt(x, y) {
     for (const d of geometry().districts.values()) {
       const r = d.rect
-      if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return d.lift
+      if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return d
     }
-    return 0
+    return null
   }
+
+  // The height a product rides at there.
+  const liftAt = (x, y) => { const d = districtAt(x, y); return d ? d.lift : 0 }
 
   // ---- Slots ----------------------------------------------------------------
 
@@ -281,9 +284,10 @@
     }
 
     // The people at the edges of the factory: there when a human is involved.
+    // The operator is not among them: a job in the Alarm Bay is waiting for a
+    // person who hasn't come yet. They walk in when the job is resolved.
     const WHEN = {
       'needs-info': (v) => v.stage === 'needs-info',
-      'needs-human': (v) => v.stage === 'needs-human',
       handoff: (v) => v.stage === 'handoff',
       reopen: (v) => v.reopen !== null && v.district === 'receiving',
     }
@@ -304,8 +308,18 @@
     const districts = [...geo.districts.values()]
       .filter((d) => !d.onlyWhenUsed || used.get(d.id) > 0)
       .map((d) => ({ ...d, count: used.get(d.id), lit: used.get(d.id) > 0 }))
-    return { districts, products, pads, slots, crew, rings, people, docks, byId: new Map(products.map((p) => [p.id, p])) }
+
+    // The alarm: who waits for a person, each on a pad slot of its own, and why.
+    // Nothing else on the island is allowed to be pink, so this is also what
+    // "calm" means: no job here, no alarm anywhere.
+    const waiting = slots['needs-human'].filter(Boolean)
+    const alarm = {
+      waiting,
+      causes: Object.fromEntries(waiting.map((id) => { const c = snapshot.byId.get(id).cause; return [id, c ? c.kind : 'unknown'] })),
+      calm: waiting.length === 0,
+    }
+    return { districts, products, pads, slots, crew, rings, people, docks, alarm, byId: new Map(products.map((p) => [p.id, p])) }
   }
 
-  OW.state = { geometry, place, grid, assign, liftAt, toTile, cleared, tier }
+  OW.state = { geometry, place, grid, assign, liftAt, districtAt, toTile, cleared, tier }
 })(globalThis.OpalWorks = globalThis.OpalWorks || {})
