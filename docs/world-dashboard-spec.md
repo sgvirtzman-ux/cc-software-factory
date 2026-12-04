@@ -32,7 +32,7 @@ Non-goals (v1)
 
 - Starting, stopping, approving, rejecting or giving feedback on jobs. Read-only. (The HUD links to the board for that.)
 - Showing the backlog of unstarted issues. The factory has no file for them; see §7.4.
-- Historical replay or a timeline scrubber. The factory keeps no event log; an optional one is tracked in its own follow-up issue (see D5).
+- Historical replay or a timeline scrubber. The factory keeps no event log; an optional one is tracked in issue #66 (see D5).
 - Changing how the factory runs, what it writes, or `factory/config.json`.
 - Phones. It must not break at narrow widths, but it is designed for a desktop browser and a TV.
 
@@ -682,7 +682,7 @@ default stands until someone changes it, so the builder is never blocked.
 | D2 | Characters | **Decided: people and robots.** Agents are robots; humans at the edges (operator, author, courier, QA) are people (§3.4). |
 | D3 | Should the page link back and forth with the board (a link on each, plus `#job=<id>` deep links)? | Yes (§9.5) |
 | D4 | `handoff` (ready for a human to open a PR or run files): its own calm pad, or in the Alarm Bay? | Own calm pad |
-| D5 | Add an append-only event log written by `factory/bin/job advance` so the world can replay history and start with a backstory? | **Decided: out of scope here.** Tracked in a separate follow-up issue. v1 is client-side diff only. |
+| D5 | Add an append-only event log written by `factory/bin/job advance` so the world can replay history and start with a backstory? | **Decided: out of scope here.** Tracked in issue #66. v1 is client-side diff only. |
 | D6 | Sound: build the WebAudio sounds, or ship silent? | Build, off by default |
 | D7 | Should products visibly differ by `risk` and `surfaces`, or only by deliverable kind? | Differ (§5.2) |
 | D8 | Include the Tour auto-director and kiosk mode in v1? | Yes (§9.3, §9.6) |
