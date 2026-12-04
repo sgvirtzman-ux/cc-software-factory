@@ -4,6 +4,7 @@
    ?demo=1            the scripted demo instead of the real jobs/ folder
    &seed=<n>          make the demo repeatable
    &speed=<x>         run the demo's clock x times faster
+   &at=<seconds>      start the demo's clock here, to watch one part of it
    &freeze=<seconds>  hold the demo at one moment, for screenshots */
 (function (OW) {
   const params = new URLSearchParams(location.search)
@@ -38,7 +39,7 @@
     }
   }
 
-  const demo = on('demo') ? OW.demo.createSource({ seed: number('seed'), speed: number('speed'), freeze: number('freeze') }) : null
+  const demo = on('demo') ? OW.demo.createSource({ seed: number('seed'), speed: number('speed'), freeze: number('freeze'), at: number('at') }) : null
   const store = OW.data.createStore({
     source: demo || serverSource(),
     now: demo ? demo.now : undefined,
@@ -133,5 +134,6 @@
     get snapshot() { return snapshot },
     get world() { return world },
     inspect: () => (view ? view.inspect() : null),
+    camera: () => (view ? view.camera() : null),
   }
 })(globalThis.OpalWorks = globalThis.OpalWorks || {})

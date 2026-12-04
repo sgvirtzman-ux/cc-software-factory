@@ -2,11 +2,15 @@
 
 Served by factory/bin/dashboard under its own title; no network, no ES
 modules, no markup built from job text; its tables agree with factory/bin/job,
-factory/config.json and the board. Where `node` is on PATH, the page's data,
+factory/config.json and the board; no colors but the board's; every reviewer
+has a lens station, a prop and a motion; the demo's scenarios cover every stage
+and every case the world draws. Where `node` is on PATH, the page's data,
 world-state and motion layers also run on their own, with no browser: every job
 lands once, at its stage's district; unknown stages, done aging and repo colors
-behave as on the board; events come from diffing one poll against the last;
-the demo walks the clean path. Without node those checks are skipped, and say so."""
+behave as on the board; events come from diffing one poll against the last; the
+crew, the lens stations, the people and a product's facets follow from the jobs
+alone; the demo walks each scenario. Without node those checks are skipped, and
+say so."""
 import ast, json, os, re, shutil, socket, subprocess, sys, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from support import BASE_ENV, REPO, Checks
@@ -109,11 +113,72 @@ config = json.loads(read(FACTORY / "config.json"))
 routed = {r for table in (config["routing"], config["surface_reviewers"]) for m in table.values() for r in m}
 check("every reviewer config.json routes is in the world's reviewer table", routed <= set(world_short), routed - set(world_short))
 
-# The demo's scenario is a legal walk, from intake to merged.
-walk = [s["stage"] for s in tables["demo"]["scenarios"][0]["steps"]]
-legal = all(b in transitions.get(a, ()) or (b == "merged" and a not in terminal) for a, b in zip(walk, walk[1:]))
-check("the demo's clean path is a legal walk from intake to merged", walk[0] == "intake" and walk[-1] == "merged" and legal, walk)
+# Every reviewer has a lens station to stand at, a prop to hold and a motion to make; so does every other role.
+ring = tables["crew"]["ring"]
+check("a lens station for every reviewer in the table", len(ring["stands"]) >= len(tables["reviewers"]), (len(ring["stands"]), len(tables["reviewers"])))
+check("every reviewer has a prop and a motion", all(r.get("prop") and r.get("motion") for r in tables["reviewers"]))
+roles = {r["stage"]: r for r in tables["crew"]["roles"]}
+check("a robot for each stage an agent works: intake, spec, build, approve; the reviewers take review",
+      set(roles) == {"intake", "spec", "build", "approve"} and all(r["tier"] in tables["crew"]["tiers"] for r in roles.values()), sorted(roles))
+check("the gem has a facet for each stage a job clears", tables["facets"] == ["intake", "spec", "build", "gate", "review", "approve", "merging"])
+
+# ---- The look: no hue the board doesn't have ------------------------------------
+# The board's tokens, the spec's ramps of them, black and white, the board's repo colors, and skin.
+ramps = """#8cf6ff #00e5ff #0aa7bd #08616f #93bbfa #3b82f6 #2a5cb8 #1c3a74 #b79bfd #885cfc #6340b8 #3f2975
+           #f59bc6 #ec4899 #b0336f #6e2045 #05070f #2a3350 #000000 #ffffff""".split()
+skin = re.findall(r"#[0-9a-f]{6}", re.search(r"const SKIN = \[([^\]]*)\]", sources["world/cast.js"]).group(1))
+allowed = set(re.findall(r"#[0-9a-f]{6}", re.search(r":root \{(.*?)\n  \}", board, re.S).group(1).lower())) | set(ramps) | set(colors) | set(skin)
+used = {c.lower() for name, text in stripped.items() if name.startswith("world/") for c in re.findall(r"#[0-9a-fA-F]{6}\b", text)}
+check("every color in the world is a board token, a ramp of one, a repo color or a skin tone", used <= allowed, sorted(used - allowed))
+check("the skin tones are the only colors of their own, and only people wear them",
+      len(skin) == 5 and all(c not in t for c in skin for n, t in stripped.items() if n != "world/cast.js"), skin)
+other = [name for name, text in stripped.items() if name.startswith("world/") and name not in ("world/art.js", "world/data.js") and re.search(r"\b(rgba?|hsla?)\(", text)]
+check("every other color is mixed from those by the art kit", not other, other)
+
+# ---- The demo's scenarios: legal walks that cover every stage and every case ----
+scenarios = tables["demo"]["scenarios"]
+demo_cfg = tables["demo"]["config"]
+def walk_of(sc): return [st["stage"] for st in sc["steps"]]
+def legal_walk(sc):
+    w = [st["stage"] for st in sc["steps"] if not st.get("unknown")]
+    return w[0] == "intake" and w[-1] in terminal and all(b in transitions.get(a, ()) or (b == "merged" and a not in terminal) for a, b in zip(w, w[1:]))
+bad = [sc["name"] for sc in scenarios if not legal_walk(sc)]
+check("every demo scenario is a legal walk from intake to a finished stage", scenarios and not bad, bad)
+check("the first scenario is the clean path: intake to merged with nothing sent back",
+      walk_of(scenarios[0]) == ["intake", "spec", "build", "gate", "review", "approve", "merging", "merged"])
+named = {st["stage"] for sc in scenarios for st in sc["steps"] if not st.get("unknown")}
+check("the demo names every stage the factory has", named == every, every ^ named)
+def routed_for(job):
+    out = dict(demo_cfg["routing"][job["risk"]])
+    for surface in job.get("surfaces", []) + demo_cfg["deliverable_surfaces"].get(job.get("deliverable", "code"), []):
+        out.update(demo_cfg["surface_reviewers"][surface])
+    return out
+def has(pred): return any(pred(sc, sc["job"], sc["steps"], walk_of(sc)) for sc in scenarios)
+after = lambda steps, i: steps[i + 1]["stage"] if i + 1 < len(steps) else None
+advisory = set(demo_cfg["advisory_reviewers"])
+cases = {
+    "a question for the author, an answer, then accepted": lambda sc, j, st, w: any(x.get("decision") == "NEEDS-INFO" and w[i + 1:i + 4] == ["needs-info", "intake", "spec"] for i, x in enumerate(st)),
+    "a reject": lambda sc, j, st, w: st[0].get("decision") == "REJECT" and w == ["intake", "rejected"],
+    "a rescoped job": lambda sc, j, st, w: j.get("rescoped") is True,
+    "a high-risk job with all six lens stations staffed, two on trial": lambda sc, j, st, w: j["risk"] == "high" and set(routed_for(j)) == {r["name"] for r in tables["reviewers"]} and len(advisory & set(routed_for(j))) == 2,
+    "a failed gate, rework, a gate that passes": lambda sc, j, st, w: any(x.get("gate") == "FAIL" and w[i + 1:i + 3] == ["build", "gate"] and not st[i + 2].get("gate") for i, x in enumerate(st)),
+    "a blocking reviewer's CHANGES, rework, a second round": lambda sc, j, st, w: any(set(x.get("verdicts", {})) - advisory and after(st, i) == "build" and w.count("review") == 2 for i, x in enumerate(st)),
+    "an advisory reviewer's CHANGES that doesn't send the job back": lambda sc, j, st, w: any(x.get("verdicts") and set(x["verdicts"]) <= advisory & set(routed_for(j)) and after(st, i) == "approve" for i, x in enumerate(st)),
+    "a files job: handed off, then delivered": lambda sc, j, st, w: j.get("deliverable") == "files" and w[-2:] == ["handoff", "delivered"],
+    "a job of code and files": lambda sc, j, st, w: j.get("deliverable") == "both" and w[-2:] == ["handoff", "merged"],
+    "a reopened ticket": lambda sc, j, st, w: j.get("reopen") is True,
+    "an issue split across repos": lambda sc, j, st, w: j.get("splits", 0) >= 1,
+    "a stage the page doesn't know": lambda sc, j, st, w: any(x.get("unknown") and x["stage"] not in every for x in st),
+    "an escalation to a person": lambda sc, j, st, w: any(x.get("decision") == "ESCALATE" and after(st, i) == "needs-human" for i, x in enumerate(st)),
+}
+missing = [name for name, pred in cases.items() if not has(pred)]
+check("the demo has a scenario for every case the world draws", not missing, missing)
+check("the demo runs as a workspace of three repos", len(demo_cfg["repos"]) == 3)
+check("every scenario says what it shows, under a name of its own",
+      all(sc.get("what") and sc.get("titles") for sc in scenarios) and len({sc["name"] for sc in scenarios}) == len(scenarios))
+check("demo jobs are plainly synthetic", all(t.startswith("Demo: ") for sc in scenarios for t in sc["titles"]))
 check("the demo is tagged on the page", 'id="demo-tag"' in page and "createSource" in sources["world/main.js"])
+check("nothing flashes more than three times a second", 0 < tables["timing"]["flashHz"] <= 3, tables["timing"]["flashHz"])
 
 # ---- The board and the world link to each other ------------------------------
 
@@ -129,7 +194,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm')
 const dir = process.argv[2]
 const quiet = []
 console.warn = (...a) => quiet.push(a.join(' '))
-for (const f of ['tables', 'data', 'state', 'motion', 'demo']) vm.runInThisContext(fs.readFileSync(path.join(dir, f + '.js'), 'utf8'), { filename: f + '.js' })
+for (const f of ['tables', 'data', 'state', 'motion', 'demo', 'art', 'goods', 'cast']) vm.runInThisContext(fs.readFileSync(path.join(dir, f + '.js'), 'utf8'), { filename: f + '.js' })
 const OW = globalThis.OpalWorks, T = OW.tables
 const check = (name, cond, detail) => console.log((cond ? 'PASS ' : 'FAIL ') + name + (!cond && detail !== undefined ? '  [' + JSON.stringify(detail) + ']' : ''))
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -319,37 +384,148 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
   q.clear()
   check('clearing the queue forgets everything (a tab coming back)', same(q.size(), { waiting: 0, active: 0 }) && q.state('f') === null)
 
-  // ---- The demo: the clean path, through the same data layer ----------------------
+  // ---- The crew: who is at work follows from the jobs alone ------------------------
+  const at = (w, off) => w.crew.filter((c) => c.offDuty === off).map((c) => c.role).sort()
+  io = folder({ 'config.json': '{"concurrency": 3}' }); io.dirs = ['jobs/']
+  r = await io.store.poll(); world = OW.state.place(r.snapshot, null)
+  check('an idle factory shows its spare capacity: the inspector, the drafter and a builder per bay, off duty',
+    same(at(world, true), ['builder', 'builder', 'builder', 'intake', 'spec-writer']) && at(world, false).length === 0, world.crew.map((c) => c.key))
+  check('with no job in review every lens station is under its dust sheet',
+    world.rings.length === 3 && world.rings.every((g) => g.job === null && g.stations.length === T.reviewers.length && g.stations.every((x) => !x.routed && !x.staffed)))
+  check('no person is on the island when no human is involved', world.people.length === 0)
+  const reviewers = { reviewers: { code: 'sonnet', security: 'claude-opus-5-5', db: 'opus' }, advisory: ['db'] }
+  const seen = []
+  const stepTo = async (stage, extra) => {
+    put(io, '001-a', stage, { agents: reviewers, ...extra })
+    r = await io.store.poll(); world = OW.state.place(r.snapshot, world)
+    seen.push([stage, at(world, false).join('+'), world.byId.get('001-a').facets])
+    return world
+  }
+  await stepTo('intake')
+  const inspector = world.crew.find((c) => !c.offDuty)
+  check('the inspector comes on shift for a job in intake, wearing Fable\'s three stars', inspector.role === 'intake' && inspector.tier === 3 && inspector.job === '001-a' && !at(world, true).includes('intake'), inspector)
+  await stepTo('spec'); await stepTo('build', { round: 1 })
+  check('a builder at work leaves two bays\' builders off duty', same(at(world, true), ['builder', 'builder', 'intake', 'spec-writer']))
+  await stepTo('gate', { round: 1 })
+  io.files['jobs/001-a/round-1/checks.md'] = 'GATE: PASS\n'
+  await stepTo('review', { round: 1 })
+  let mine = world.crew.filter((c) => !c.offDuty)
+  let stations = Object.fromEntries(world.rings.find((g) => g.job === '001-a').stations.map((x) => [x.name, x]))
+  check('reviewers appear only for the routed reviewers', same(mine.map((c) => c.reviewer).sort(), ['code', 'db', 'security']), mine.map((c) => c.key))
+  check('stations for the rest stay covered', ['ux', 'ui', 'silent-failures'].every((n) => !stations[n].routed && !stations[n].staffed) && ['code', 'db', 'security'].every((n) => stations[n].routed && stations[n].staffed && stations[n].verdict === 'pending'))
+  check('a reviewer on trial is marked; its tier is its model\'s', mine.find((c) => c.reviewer === 'db').advisory && stations.db.advisory && !stations.code.advisory
+    && same(mine.map((c) => [c.reviewer, c.tier]).sort(), [['code', 1], ['db', 2], ['security', 2]]), mine.map((c) => [c.reviewer, c.tier, c.advisory]))
+  check('each reviewer stands at its own station, beside the turntable, never on the product',
+    new Set(mine.map((c) => c.x.toFixed(2) + ',' + c.y.toFixed(2))).size === 3 && mine.every((c) => Math.hypot(c.x - c.toward.x, c.y - c.toward.y) > 1.5))
+  io.files['jobs/001-a/round-1/review-code.md'] = 'VERDICT: PASS\n'; io.files['jobs/001-a/round-1/review-db.md'] = 'VERDICT: CHANGES\n'
+  await stepTo('review', { round: 1 })
+  stations = Object.fromEntries(world.rings.find((g) => g.job === '001-a').stations.map((x) => [x.name, x]))
+  check('a reviewer leaves when its file lands; its station keeps the verdict', same(at(world, false), ['reviewer-security'])
+    && stations.code.verdict === 'PASS' && !stations.code.staffed && stations.db.verdict === 'CHANGES' && stations.db.advisory && stations.security.staffed, stations)
+  const seals = OW.goods.sealsOf(r.snapshot.byId.get('001-a'))
+  check('a product\'s seals are the board\'s chips: gate, then each routed reviewer, same labels and values',
+    same(seals.map((e) => [e.label, e.verdict, e.advisory]), [['gate', 'PASS', false], ['code', 'PASS', false], ['sec', 'pending', false], ['db', 'CHANGES', true]]), seals)
+  io.files['jobs/001-a/round-1/review-security.md'] = 'VERDICT: PASS\n'
+  await stepTo('approve', { round: 1 }); await stepTo('merging', { round: 1 }); await stepTo('merged', { round: 1, ended: ago(0.001) })
+  check('crew appear when their stage begins and leave when it ends; the gate and the Main Line are machines',
+    same(seen.map((x) => x.slice(0, 2)), [['intake', 'intake'], ['spec', 'spec-writer'], ['build', 'builder'], ['gate', ''], ['review', 'reviewer-code+reviewer-db+reviewer-security'],
+      ['review', 'reviewer-security'], ['approve', 'approver'], ['merging', ''], ['merged', '']]), seen)
+  check('a facet lights for each stage a job clears', same(seen.map((x) => x[2]), [0, 1, 2, 3, 4, 4, 5, 6, 7]), seen.map((x) => x[2]))
+  const facets = (stage, extra, files) => { const f = folder({ 'config.json': '{}', ...files }); put(f, '001-f', stage, extra); return f.store.poll().then((x) => OW.state.place(x.snapshot, null).byId.get('001-f')) }
+  const because = (text) => ({ 'jobs/001-f/decision.md': 'ESCALATE\n\n## Why\n' + text + '\n' })
+  const lit = [await facets('build', { round: 2 }), await facets('needs-human', { round: 3 }, because('Review rounds exhausted.')), await facets('needs-human', { round: 1 }, because('The builder is blocked: no key.')),
+    await facets('handoff', { round: 1 }), await facets('needs-info'), await facets('rejected', { ended: ago(0.01) })]
+  check('rework puts a job back at the bench; a job that waits on a person keeps what it had', same(lit.map((x) => [x.facets, x.raw]), [[2, false], [4, false], [2, false], [6, false], [0, true], [0, true]]), lit.map((x) => [x.facets, x.raw]))
+  check('model tiers: Fable three stars, Opus two, Sonnet one, Haiku a dot', same(['claude-fable-5-2', 'opus', 'claude-sonnet-5-5', 'haiku', 'something-else', null].map(OW.state.tier), [3, 2, 1, 0, null, null]))
+
+  // People are there when a human is involved, and only then.
+  io = folder({ 'config.json': JSON.stringify({ repos: { api: {}, web: { color: '#123456' } } }) })
+  put(io, '001-p', 'needs-info'); put(io, '002-p', 'needs-human', { round: 1 }); put(io, '003-p', 'handoff', { round: 1 }); put(io, '004-p', 'intake', { reopened: { at: ago(1) } }); put(io, '005-p', 'build', { round: 1, reopened: { at: ago(1) } })
+  r = await io.store.poll(); world = OW.state.place(r.snapshot, null)
+  check('the author, the operator, the courier and the QA driver each stand for a human who is involved',
+    same(world.people.map((x) => [x.who, x.jobs]).sort(), [['author', ['001-p']], ['courier', ['003-p']], ['driver', ['004-p']], ['operator', ['002-p']]]), world.people)
+  check('one dock in the harbor per repo, in the repo\'s color', same(world.docks.map((d) => [d.repo, d.color]), [['api', T.repoColors[0]], ['web', '#123456']])
+    && same(OW.state.place((await folder({ 'config.json': '{}', 'jobs/x': '' }).store.poll()).snapshot, null).docks.map((d) => d.repo), [null]), world.docks)
+
+  // The cast's kit has what the tables ask of it.
+  const K = OW.cast
+  const props = [...T.crew.roles, ...T.reviewers].map((x) => x.prop)
+  const motions = [...T.crew.roles, ...T.reviewers].map((x) => x.motion).concat(T.crew.offDuty.map((x) => x.pose), ['walk', 'salute', 'cheer'])
+  check('every role has its prop and its motion', props.every((x) => typeof K.PROPS[x] === 'function') && motions.every((x) => typeof K.MOTIONS[x] === 'function'), [props.filter((x) => !K.PROPS[x]), motions.filter((x) => !K.MOTIONS[x])])
+  const recipes = Array.from({ length: 60 }, (_, i) => JSON.stringify(K.recipe('builder:' + i)))
+  check('a robot is a seeded recipe: the same role on the same job is the same robot', same(K.recipe('builder:003'), K.recipe('builder:003')) && new Set(recipes).size > 20, new Set(recipes).size)
+  check('the kit: 4 bodies, 6 heads, 8 tints', K.BODIES.length === 4 && K.HEADS === 6 && K.TINTS.length === 8)
+  check('the lens stations come three to a side, so nobody stands in front of the product', T.crew.ring.stands.filter(([u]) => u < 0).length === 3 && T.crew.ring.stands.filter(([u]) => u > 0).length === 3 && T.crew.ring.stands.every(([u]) => Math.abs(u) >= 1))
+
+  // ---- The demo: every scenario, through the same data layer -----------------------
   const D = OW.demo
   const text = (run) => JSON.stringify([...run.files])
   check('the demo is a pure function of seed and time', text(D.build(3, 300)) === text(D.build(3, 300)) && text(D.build(3, 300)) !== text(D.build(4, 300)))
   let clock = 0
-  const built = () => D.build(11, clock)
-  const demo = OW.data.createStore({ now: () => D.EPOCH + clock * 1000, source: {
+  const built = () => D.build(0, clock)
+  const demo = OW.data.createStore({ now: () => D.EPOCH + clock * 1000, isColor: () => false, source: {
     async text(url) { const x = built().files.get(url); if (x === undefined) throw Object.assign(new Error('404'), { status: 404 }); return x },
-    async list(url) { if (url !== 'jobs/') throw Object.assign(new Error('404'), { status: 404 }); return built().folders.map((f) => f + '/') } } })
-  const moves = {}, kinds = new Set(), seen = new Set(); let first = null, ok = true, most = 0
-  for (clock = 0; clock <= 400; clock += 0.5) {
+    async list(url) { return D.listing(built(), url) } } })
+  const moves = {}, events = {}, views = {}, kinds = new Set(); let ok = true, most = 0, sum = 0, polls = 0, problems = new Set(), crewed = true
+  world = null
+  for (clock = 0; clock <= 560; clock += 0.5) {
     r = await demo.poll(); ok = ok && r.ok
-    most = Math.max(most, r.snapshot.jobs.filter((x) => x.live).length)
+    world = OW.state.place(r.snapshot, world)
+    const live = r.snapshot.jobs.filter((x) => x.live).length
+    most = Math.max(most, live); sum += live; polls++
+    for (const x of r.snapshot.problems) problems.add(x)
+    for (const v of r.snapshot.jobs) (views[v.id] = views[v.id] || {})[v.stage] = v
+    // Never a reviewer at a station the job wasn't routed to.
+    crewed = crewed && world.crew.every((c) => !c.reviewer || r.snapshot.byId.get(c.job).reviewers.includes(c.reviewer))
     for (const e of r.events) {
       kinds.add(e.type)
-      if (e.type === 'arrive') { seen.add(e.job); if (!first) first = { id: e.job, at: clock } }
+      ;(events[e.job] = events[e.job] || []).push(e)
       if (e.type === 'move') (moves[e.job] = moves[e.job] || []).push([e.from, e.to, clock])
-      if (e.type === 'verdict' && e.verdict !== 'PASS') ok = false
     }
   }
-  const mine = moves[first.id]
-  check('a demo job walks the clean path, one stage at a time', ok && same(mine.map((m) => m[1]), T.demo.scenarios[0].steps.slice(1).map((s) => s.stage)) && mine.every((m, i) => i === 0 || m[0] === mine[i - 1][1]), mine)
-  check('every demo move is one the factory makes', Object.values(moves).flat().every(([from, to]) => T.transitions[from].includes(to) || to === 'merged'))
-  check('intake to merged takes about 90 seconds', Math.abs(mine[mine.length - 1][2] - first.at - 90) < 6, mine[mine.length - 1][2] - first.at)
-  check('the demo makes every kind of event the clean path has', ['arrive', 'move', 'new-round', 'gate-result', 'verdict', 'decision', 'coin'].every((k) => kinds.has(k)), [...kinds])
-  check('the demo keeps the bays busy, never past concurrency by much', most >= 3 && most <= 4, most)
+  const scripts = Object.fromEntries(T.demo.scenarios.map((sc, k) => [sc.name, D.script(0, k)]))
+  const walked = (name) => (moves[scripts[name].id] || []).map((m) => m[1])
+  const off = T.demo.scenarios.filter((sc) => !same(walked(sc.name), sc.steps.slice(1).map((x) => x.stage))).map((sc) => [sc.name, walked(sc.name)])
+  check('every scenario plays in turn, and each job walks its scenario one stage at a time', ok && same(Object.keys(scripts), T.demo.scenarios.map((sc) => sc.name)) && off.length === 0, off)
+  const known = (stage) => stage in T.transitions || T.terminal.includes(stage)
+  check('every demo move is one the factory makes', Object.values(moves).flat().every(([from, to]) => !known(from) || !known(to) || T.transitions[from].includes(to) || to === 'merged'))
+  const clean = moves[scripts.clean.id]
+  check('the clean path takes about 90 seconds, intake to merged', Math.abs(clean[clean.length - 1][2] - scripts.clean.start - 90) < 6, clean[clean.length - 1][2] - scripts.clean.start)
+  check('the demo makes every kind of event', ['arrive', 'move', 'new-round', 'gate-result', 'verdict', 'decision', 'coin'].every((k) => kinds.has(k)), [...kinds])
+  check('the demo keeps about `concurrency` jobs at work', most >= 3 && most <= 4 && sum / polls > 2, [most, sum / polls])
+  check('the crew at the lens stations are always routed reviewers', crewed)
+  const of = (name, type) => (events[scripts[name].id] || []).filter((e) => e.type === type)
+  const view = (name, stage) => views[scripts[name].id][stage]
+  check('gate FAIL: the result, then back to the bench for a second round, then a pass',
+    same(of('gate-fail', 'gate-result').map((e) => [e.round, e.result]), [[1, 'FAIL'], [2, 'PASS']]) && same(of('gate-fail', 'new-round').map((e) => e.round), [1, 2]) && view('gate-fail', 'merged').round === 2)
+  check('a blocking CHANGES sends the job back along the rework rail; round two passes',
+    of('changes', 'verdict').some((e) => e.round === 1 && e.reviewer === 'code' && e.verdict === 'CHANGES' && !e.advisory) && walked('changes').filter((x) => x === 'build').length === 2
+    && of('changes', 'verdict').filter((e) => e.round === 2).every((e) => e.verdict === 'PASS') && view('changes', 'merged').round === 2, of('changes', 'verdict'))
+  check('an advisory CHANGES is marked advisory and the job goes on to approval in round one',
+    of('advisory-changes', 'verdict').some((e) => e.reviewer === 'silent-failures' && e.verdict === 'CHANGES' && e.advisory) && view('advisory-changes', 'merged').round === 1)
+  const high = view('high-risk', 'review')
+  check('the high-risk job staffs all six lens stations, two of them on trial; it is rescoped nowhere, the rescoped job is',
+    same([...high.reviewers].sort(), T.reviewers.map((x) => x.name).sort()) && same(high.advisory, ['silent-failures', 'db']) && high.risk === 'high' && same(high.surfaces, ['ui', 'security', 'db'])
+    && !high.rescoped && view('rescoped', 'build').rescoped, [high.reviewers, high.advisory])
+  check('needs-info: asked the author, then accepted', view('needs-info', 'needs-info').flag === 'asked author' && same(walked('needs-info').slice(0, 3), ['needs-info', 'intake', 'spec']))
+  check('a reject is compact from the start', view('rejected', 'rejected').compact && view('rejected', 'rejected').flag === 'rejected')
+  const [canister, both] = [view('files', 'handoff'), view('both', 'handoff')]
+  check('a files job is a canister with its files counted, handed off then delivered; a both job is handed off then merged',
+    canister.kind === 'files' && canister.filesCount === 2 && canister.flag === 'ready for handoff' && walked('files').slice(-2).join() === 'handoff,delivered'
+    && both.kind === 'both' && both.filesCount === 1 && both.flag === 'ready for PR + handoff' && walked('both').slice(-2).join() === 'handoff,merged', [canister.filesCount, both.filesCount])
+  check('a reopened ticket arrives as a return, and says so', of('reopened', 'arrive').length === 1 && of('reopened', 'arrive')[0].returning === true && view('reopened', 'build').reopen !== null && !of('clean', 'arrive')[0].returning)
+  const split = view('split', 'build')
+  check('a split issue carries a parcel per other repo, in that repo\'s color', split.splits === 2 && split.splitColors.length === 2 && split.splitColors.every((c) => T.repoColors.includes(c) && c !== split.repoColor), split.splitColors)
+  check('an unknown stage is a problem to show, on the error plate', [...problems].some((x) => x.includes(scripts['unknown-stage'].id) && x.includes('teleporting')) && view('unknown-stage', 'teleporting').district === 'unknown')
+  const escalated = view('escalated', 'needs-human')
+  check('an escalation says why, in the board\'s words for the card', escalated.cause.kind === 'approver' && escalated.flag === 'your call' && escalated.hint[0].startsWith('merge PR #'), escalated.cause)
+  const colors = new Set(Object.values(views).flatMap((v) => Object.values(v).map((x) => x.repoColor)))
+  check('workspace mode: three repos, three of the board\'s colors', same([...colors].sort(), T.repoColors.slice(0, 3).sort()), [...colors])
   clock = 5000; r = await demo.poll()
   check('finished demo jobs age: compact, then hidden and counted', r.ok && r.snapshot.jobs.some((x) => x.compact) && r.snapshot.jobs.some((x) => x.done && !x.compact) && r.snapshot.hidden > 0)
   clock = 500000; r = await demo.poll()
   const sizes = demo.cacheSizes()
-  check('a long demo run stays small: old job folders go, and the caches with them', r.ok && built().folders.length <= 31 && sizes.rounds + sizes.decisions <= 62, [built().folders.length, sizes])
+  check('a long demo run stays small: old job folders go, and the caches with them', r.ok && built().folders.length <= 40 && sizes.rounds + sizes.decisions <= 80, [built().folders.length, sizes])
 })().catch((err) => { console.log('FAIL the logic checks ran to the end  [' + JSON.stringify(String(err && err.stack || err)) + ']') })
 """
 
@@ -361,8 +537,8 @@ if node:
     for line in lines:
         name, _, detail = line[5:].partition("  [")
         check(name, line.startswith("PASS "), detail.rstrip("]"))
-    check("the logic checks ran", r.returncode == 0 and len(lines) > 40, (r.stdout + r.stderr)[-2000:])
+    check("the logic checks ran", r.returncode == 0 and len(lines) > 70, (r.stdout + r.stderr)[-2000:])
 else:
-    print("SKIP the page's logic checks (data, world state, motion, demo): no node on PATH")
+    print("SKIP the page's logic checks (data, world state, crew, motion, demo): no node on PATH")
 
 check.finish()

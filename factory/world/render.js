@@ -1,76 +1,49 @@
 /* Opal Works, layer 3: render and animation.
 
-   Draws the island on one canvas and moves products toward where the world
-   state says they are. It is never the source of truth: every pose here is on
-   its way to a target from state.js. Phase 1 of the epic: districts are plain
-   labeled blocks, products are plain gems and canisters.
+   Draws the island on one canvas and moves things toward where the world state
+   says they are. It is never the source of truth: every pose here is on its
+   way to a target from state.js.
 
-   The scenery is drawn once to an offscreen canvas and reused; only products
-   are drawn each frame. Over each product sits a transparent button, so a job
-   can be hovered, focused, tabbed to and opened like any other control. */
+   The scenery (scene.js) is drawn once per layout into two offscreen canvases,
+   dim and lit; each frame the dim one is laid down and each district's lit
+   area is faded in over it by how much work it has. Over that, in depth order:
+   the products, the crew, the people and the set pieces that change with the
+   jobs. A product behind a wall is clipped by the wall, so the scenery never
+   has to be redrawn. Over each product sits a transparent button, so a job can
+   be hovered, focused, tabbed to and opened like any other control.
+
+   Nothing here invents progress. Crews loop a motion while their stage runs;
+   everything else happens because a poll saw it: a stage change, a gate
+   result, a verdict, a decision, a new round, a cost that moved. */
 (function (OW) {
   const T = OW.tables
-  const HALF_W = 32 // a tile is 64 by 32 screen pixels at zoom 1, and one z is 32 up
-  const HALF_H = 16
-  const UP = 32
-  const PRODUCT = 1.45 // how large a product is drawn, against the shapes below
-
-  // The board's tokens. No new hues: every tint is one of these mixed with black or white.
-  const C = {
-    void: '#05070f', black: '#000000', white: '#ffffff',
-    charcoal: '#0b0f1b', card: '#0f1424', line: '#1e2539', steel: '#151b2e', lifted: '#2a3350',
-    cyan: '#00e5ff', blue: '#3b82f6', purple: '#885cfc', magenta: '#ec4899',
-    pass: '#4ade80', amber: '#fbbf24',
-    text: '#eceef4', muted: '#8b91a7', faint: '#5a6178',
-  }
-  const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
-  const SANS = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-
-  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
-  // Hex in, hex out, so a mix can be mixed again.
-  function mix(a, b, t) {
-    const [p, q] = [rgb(a), rgb(b)]
-    return '#' + p.map((v, i) => Math.round(v + (q[i] - v) * t).toString(16).padStart(2, '0')).join('')
-  }
-  const alpha = (hex, a) => `rgb(${rgb(hex).join(' ')} / ${a})`
-
-  // A product's color says how its job stands, with the board's meanings.
-  function tone(view) {
-    if (!view.known) return 'unknown'
-    if (view.stage === 'needs-human') return 'magenta'
-    if (view.stage === 'needs-info' || view.stage === 'handoff') return 'amber'
-    if (view.stage === 'rejected') return 'faint'
-    if (view.done) return 'purple'
-    return 'cyan'
-  }
-  const RAMPS = {
-    cyan: ['#8cf6ff', '#00e5ff', '#0aa7bd', '#08616f'],
-    purple: ['#b79bfd', '#885cfc', '#6340b8', '#3f2975'],
-    magenta: ['#f59bc6', '#ec4899', '#b0336f', '#6e2045'],
-    amber: [mix(C.amber, C.white, 0.5), C.amber, mix(C.amber, C.black, 0.3), mix(C.amber, C.black, 0.58)],
-    faint: [C.muted, C.faint, mix(C.faint, C.black, 0.35), mix(C.faint, C.black, 0.6)],
-    unknown: [C.muted, C.faint, mix(C.faint, C.black, 0.35), mix(C.faint, C.black, 0.6)],
-  }
-
-  const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
-  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
-
-  // Deterministic scatter for the dust in the sky.
-  function seeded(seed) {
-    let s = seed >>> 0
-    return () => {
-      s = (s + 0x6d2b79f5) >>> 0
-      let t = Math.imul(s ^ (s >>> 15), 1 | s)
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-    }
-  }
+  const TM = T.timing
+  const A = OW.art
+  const G = OW.goods
+  const K = OW.cast
+  const P = OW.props
+  const { C, mix, alpha, clamp, ease } = A
+  const { HALF_W, HALF_H, UP } = A
+  const PRODUCT = 1.36 // how large a product is drawn, against the shapes in goods.js
+  const ROBOT = 1.3
+  const HANG = 1.9 // how far below the rework rail a product hangs
+  const REVIEWER = new Map(T.reviewers.map((r, i) => [r.name, { ...r, index: i }]))
+  const TRAIL = ['intake', 'spec', 'build', 'gate', 'review', 'approve', 'merging']
 
   const warned = new Set()
   function guard(what, draw) {
     try { draw() } catch (err) {
       if (!warned.has(what)) { warned.add(what); console.warn(`Opal Works: could not draw ${what}`, err) }
     }
+  }
+
+  function inside(poly, x, y) {
+    let hit = false
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [a, b] = [poly[i], poly[j]]
+      if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) hit = !hit
+    }
+    return hit
   }
 
   // create() -> the renderer, or null where a canvas can't be drawn on (the
@@ -80,18 +53,32 @@
     if (!ctx) return null
     const geo = OW.state.geometry()
     const queue = OW.motion.createQueue()
-    const sprites = new Map()
-    const scene = document.createElement('canvas')
-    const sctx = scene.getContext('2d')
+    // Frozen for a screenshot, or asked for less motion: no ambient movement, no bursts.
+    const calm = still || Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    const sprites = new Map() // job -> its product on screen
+    const actors = new Map() // crew key -> a robot on screen
+    const people = new Map() // who -> a person on screen
+    const lights = new Map() // district -> how lit it is, 0..1
+    const reverse = new Map() // belt -> until when it runs backward
+    let effects = []
+    const particles = []
+    const dimScene = document.createElement('canvas')
+    const litScene = document.createElement('canvas')
+    let baked = null
     let world = null
     let snapshot = null
     let cam = { zoom: 1, ox: 0, oy: 0 }
     let size = { w: 0, h: 0, dpr: 1 }
+    let pen = null
     let sceneKey = null
     let selected = null
     let raf = 0
     let lastFrame = 0
+    let amb = 0 // seconds of ambient time: what loops and breathes runs on it
     const t0 = performance.now()
+    const cues = { gatePass: -Infinity, gateFail: -Infinity, slam: -Infinity, slamColor: C.purple, approved: -Infinity, flagUp: 0, boatsAway: new Map() }
+    const shimmer = []
+    const motes = []
 
     const screen = (x, y, z = 0) => ({
       x: (x - y) * HALF_W * cam.zoom + cam.ox,
@@ -105,292 +92,152 @@
       const w = canvas.clientWidth
       const h = canvas.clientHeight
       size = { w, h, dpr }
-      for (const c of [canvas, scene]) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr) }
+      for (const c of [canvas, dimScene, litScene]) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr) }
       let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity]
       for (const p of geo.outline) {
         const [sx, sy] = [(p.x - p.y) * HALF_W, (p.x + p.y) * HALF_H]
         x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy)
       }
-      y1 += geo.depth * UP
+      y1 += geo.depth * UP * 1.5
+      y0 -= 3.4 * UP // the walls along the far edge stand above the ground
       // Room for the HUD: the title plate above, the pills below.
-      const inset = { top: clamp(h * 0.11, 12, 96), bottom: clamp(h * 0.07, 12, 64), side: clamp(w * 0.015, 8, 28) }
+      const inset = { top: clamp(h * 0.035, 8, 40), bottom: clamp(h * 0.04, 8, 44), side: clamp(w * 0.015, 8, 28) }
       const zoom = Math.max(0.05, Math.min((w - inset.side * 2) / (x1 - x0), (h - inset.top - inset.bottom) / (y1 - y0)))
       cam = {
         zoom,
         ox: w / 2 - ((x0 + x1) / 2) * zoom,
         oy: inset.top + (h - inset.top - inset.bottom) / 2 - ((y0 + y1) / 2) * zoom,
       }
+      pen = A.pen(ctx, cam, 1)
       sceneKey = null
       place()
     }
 
-    // ---- Scenery, drawn once per layout ------------------------------------
-
-    function poly(g, points, fill) {
-      g.beginPath()
-      points.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)))
-      g.closePath()
-      g.fillStyle = fill
-      g.fill()
-    }
-
-    function corners(r, z) {
-      return [screen(r.x, r.y, z), screen(r.x + r.w, r.y, z), screen(r.x + r.w, r.y + r.h, z), screen(r.x, r.y + r.h, z)]
-    }
-
-    function drawSky(g) {
-      const sky = g.createLinearGradient(0, 0, 0, size.h)
-      sky.addColorStop(0, mix(C.void, C.cyan, 0.07))
-      sky.addColorStop(0.55, C.void)
-      sky.addColorStop(1, C.black)
-      g.fillStyle = sky
-      g.fillRect(0, 0, size.w, size.h)
-      const rand = seeded(7)
-      for (let i = 0; i < 140; i++) {
-        g.fillStyle = alpha(C.text, 0.08 + rand() * 0.3)
-        g.fillRect(rand() * size.w, rand() * size.h, 1 + rand(), 1 + rand())
-      }
-    }
-
-    function drawIsland(g) {
-      const top = geo.outline.map((p) => screen(p.x, p.y))
-      const drop = geo.depth * UP * cam.zoom
-      // The glow pooled under the island.
-      const centre = OW.state.toTile(T.island.at[0], T.island.at[1])
-      const mid = screen(centre.x, centre.y)
-      const glow = g.createRadialGradient(mid.x, mid.y + drop, 0, mid.x, mid.y + drop, size.w * 0.55)
-      glow.addColorStop(0, alpha(C.blue, 0.2))
-      glow.addColorStop(0.5, alpha(C.purple, 0.07))
-      glow.addColorStop(1, alpha(C.purple, 0))
-      g.fillStyle = glow
-      g.fillRect(0, 0, size.w, size.h)
-      // The cliff: each edge of the outline, dropped.
-      const cliff = g.createLinearGradient(0, mid.y, 0, mid.y + (top.reduce((m, p) => Math.max(m, p.y), 0) - mid.y) + drop)
-      cliff.addColorStop(0, C.steel)
-      cliff.addColorStop(1, C.black)
-      top.forEach((p, i) => {
-        const q = top[(i + 1) % top.length]
-        poly(g, [p, q, { x: q.x, y: q.y + drop }, { x: p.x, y: p.y + drop }], cliff)
-      })
-      poly(g, top, C.card)
-      // Tiles, and the harbor, clipped to the ground.
-      g.save()
-      g.beginPath()
-      top.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)))
-      g.closePath()
-      g.clip()
-      let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity]
-      for (const p of geo.outline) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y) }
-      g.strokeStyle = alpha(C.line, 0.55)
-      g.lineWidth = 1
-      g.beginPath()
-      for (let x = Math.ceil(x0); x <= x1; x += 2) { const [a, b] = [screen(x, y0), screen(x, y1)]; g.moveTo(a.x, a.y); g.lineTo(b.x, b.y) }
-      for (let y = Math.ceil(y0); y <= y1; y += 2) { const [a, b] = [screen(x0, y), screen(x1, y)]; g.moveTo(a.x, a.y); g.lineTo(b.x, b.y) }
-      g.stroke()
-      const water = corners(geo.harbor.rect, 0)
-      poly(g, water, mix(C.blue, C.black, 0.62))
-      g.strokeStyle = alpha(C.blue, 0.45)
-      g.beginPath()
-      for (let i = 1; i < 6; i++) {
-        const f = i / 6
-        const a = screen(geo.harbor.rect.x + geo.harbor.rect.w * 0.12, geo.harbor.rect.y + geo.harbor.rect.h * f)
-        const b = screen(geo.harbor.rect.x + geo.harbor.rect.w * 0.88, geo.harbor.rect.y + geo.harbor.rect.h * f)
-        g.moveTo(a.x, a.y); g.lineTo(b.x, b.y)
-      }
-      g.stroke()
-      g.restore()
-      const h = geo.harbor.rect
-      caption(g, geo.harbor.name, screen(h.x + h.w * 0.45, h.y + h.h * 0.45), false)
-    }
-
-    const PATHS = {
-      belt: { width: 0.5, base: mix(C.line, C.blue, 0.22), dash: C.blue, dashAlpha: 0.9 },
-      rescue: { width: 0.24, base: C.line, dash: C.muted, dashAlpha: 0.5 },
-      chute: { width: 0.24, base: C.steel, dash: C.faint, dashAlpha: 0.6 },
-      rail: { width: 0.2, base: C.lifted, dash: C.amber, dashAlpha: 0.7 },
-    }
-
-    function drawPaths(g) {
-      const z = cam.zoom
-      for (const kind of ['chute', 'rescue', 'belt', 'rail']) {
-        const style = PATHS[kind]
-        for (const e of geo.edges.filter((x) => x.kind === kind)) {
-          const [p, q] = [geo.nodes.get(e.a), geo.nodes.get(e.b)]
-          const [a, b] = [screen(p.x, p.y, p.z), screen(q.x, q.y, q.z)]
-          if (kind === 'rail') {
-            // The rework rail runs overhead: a pylon under each joint.
-            g.strokeStyle = C.lifted
-            g.lineWidth = Math.max(1, 3 * z)
-            for (const n of [p, q]) {
-              if (!n.z) continue
-              const [hi, lo] = [screen(n.x, n.y, n.z), screen(n.x, n.y, OW.state.liftAt(n.x, n.y))]
-              g.beginPath(); g.moveTo(hi.x, hi.y); g.lineTo(lo.x, lo.y); g.stroke()
-            }
-          }
-          g.lineCap = 'round'
-          g.strokeStyle = style.base
-          g.lineWidth = Math.max(2, style.width * HALF_W * 2 * z)
-          g.setLineDash([])
-          g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke()
-          g.strokeStyle = alpha(style.dash, style.dashAlpha)
-          g.lineWidth = Math.max(1, 2 * z)
-          g.setLineDash([6 * z, 9 * z])
-          g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke()
-          g.setLineDash([])
-        }
-      }
-      // Where the paths meet off a district: a node dot, as on a map.
-      for (const [name, n] of geo.nodes) {
-        if (n.station) continue
-        const p = screen(n.x, n.y, n.z)
-        g.fillStyle = name === 'tube' ? C.cyan : name.startsWith('rail') ? mix(C.amber, C.black, 0.25) : C.lifted
-        g.beginPath(); g.ellipse(p.x, p.y, 9 * z, 4.5 * z, 0, 0, Math.PI * 2); g.fill()
-      }
-      const tube = geo.nodes.get('tube')
-      caption(g, 'tracker', screen(tube.x, tube.y), false)
-    }
-
-    function caption(g, text, at, lit) {
-      const px = clamp(12.5 * cam.zoom, 9, 15)
-      g.font = `700 ${px}px ${SANS}`
-      if ('letterSpacing' in g) g.letterSpacing = `${px * 0.09}px`
-      g.textAlign = 'center'
-      g.textBaseline = 'top'
-      g.lineJoin = 'round'
-      g.lineWidth = 4
-      g.strokeStyle = alpha(C.black, 0.85)
-      const y = at.y + 8 * cam.zoom
-      g.strokeText(text.toUpperCase(), at.x, y)
-      g.fillStyle = lit ? C.text : C.muted
-      g.fillText(text.toUpperCase(), at.x, y)
-      if ('letterSpacing' in g) g.letterSpacing = '0px'
-    }
-
-    function drawDistrict(g, d) {
-      const hue = d.hue === 'amber' ? C.amber : C[d.hue] || C.faint
-      // A district with work in it is lit; an idle one falls back into shadow.
-      // The Alarm Bay shows no pink at all until a job needs a human.
-      const tint = d.lit ? 0.24 : d.litOnly ? 0 : 0.08
-      const top = mix(d.lit ? C.lifted : C.line, hue, tint)
-      const [a, b, c, e] = corners(d.rect, d.lift)
-      const [, b0, c0, e0] = corners(d.rect, 0)
-      poly(g, [e, c, c0, e0], mix(top, C.black, 0.45))
-      poly(g, [c, b, b0, c0], mix(top, C.black, 0.62))
-      poly(g, [a, b, c, e], top)
-      for (const pad of world.pads.filter((p) => p.district === d.id)) {
-        const p = screen(pad.x, pad.y, pad.z)
-        const r = 1.05 * pad.scale * HALF_W * cam.zoom
-        g.beginPath(); g.ellipse(p.x, p.y, r, r / 2, 0, 0, Math.PI * 2)
-        if (pad.free) {
-          g.setLineDash([4, 4]); g.strokeStyle = alpha(C.muted, 0.5); g.lineWidth = 1; g.stroke(); g.setLineDash([])
-        } else {
-          g.fillStyle = alpha(hue, 0.22); g.fill()
-        }
-      }
-      caption(g, d.name, c0, d.lit)
-    }
-
-    function drawScene() {
-      const g = sctx
-      g.setTransform(size.dpr, 0, 0, size.dpr, 0, 0)
-      g.clearRect(0, 0, size.w, size.h)
-      guard('the sky', () => drawSky(g))
-      guard('the island', () => drawIsland(g))
-      guard('the paths', () => drawPaths(g))
-      const order = [...world.districts].sort((p, q) => (p.rect.x + p.rect.w + p.rect.y + p.rect.h) - (q.rect.x + q.rect.w + q.rect.y + q.rect.h))
-      for (const d of order) {
-        guard(`district ${d.id}`, () => drawDistrict(g, d))
-      }
-    }
+    // ---- Scenery: baked once per layout, in two variants ---------------------
 
     // What the scenery depends on. When it changes, the scenery is drawn again.
-    const layoutKey = () => world.districts.map((d) => `${d.id}:${d.lit ? 1 : 0}`).join(',')
-      + '|' + world.pads.map((p) => `${p.station}${p.slot}${p.free ? 'f' : 'u'}${p.scale.toFixed(2)}`).join(',')
+    const layoutKey = () => world.districts.map((d) => d.id).join(',')
+      + '|' + world.pads.map((p) => `${p.station}${p.slot}:${p.x.toFixed(2)},${p.y.toFixed(2)},${p.scale.toFixed(2)}`).join(';')
+      + '|' + world.docks.map((d) => d.color || '-').join(',')
+
+    function bake() {
+      let info = null
+      for (const [scene, light] of [[dimScene, 0], [litScene, 1]]) {
+        const g = scene.getContext('2d')
+        g.setTransform(size.dpr, 0, 0, size.dpr, 0, 0)
+        g.clearRect(0, 0, size.w, size.h)
+        info = OW.scene.bake(A.pen(g, cam, light), world, size, guard)
+      }
+      // Where each occluder is on screen, so a product only checks the ones near it.
+      for (const o of info.occluders) {
+        const pts = o.polys[0]
+        o.box = { x0: Math.min(...pts.map((p) => p.x)), x1: Math.max(...pts.map((p) => p.x)), y0: Math.min(...pts.map((p) => p.y)), y1: Math.max(...pts.map((p) => p.y)) }
+      }
+      for (const [id, hulls] of info.hulls) {
+        const all = hulls.flat()
+        info.hulls.set(id, { hulls, x0: Math.floor(Math.min(...all.map((p) => p.x))), y0: Math.floor(Math.min(...all.map((p) => p.y))), x1: Math.ceil(Math.max(...all.map((p) => p.x))), y1: Math.ceil(Math.max(...all.map((p) => p.y))) })
+      }
+      baked = info
+      // Glints on the harbor's water, and dust in the air: placed once, drifting forever.
+      const rand = A.seeded(23)
+      shimmer.length = 0
+      const bay = geo.harbor.bay
+      const [bx0, bx1, by0, by1] = [Math.min(...bay.map((p) => p.x)), Math.max(...bay.map((p) => p.x)), Math.min(...bay.map((p) => p.y)), Math.max(...bay.map((p) => p.y))]
+      for (let i = 0; i < 400 && shimmer.length < 18; i++) {
+        const [x, y] = [bx0 + rand() * (bx1 - bx0), by0 + rand() * (by1 - by0)]
+        if (inside(bay, x, y) && inside(geo.outline, x + 0.8, y + 0.8) && inside(geo.outline, x - 0.4, y + 0.4)) shimmer.push({ x, y, len: 0.35 + rand() * 0.6, phase: rand() * 6.3 })
+      }
+      motes.length = 0
+      for (let i = 0; i < 46; i++) motes.push({ x: rand(), y: rand(), size: 0.8 + rand() * 1.4, speed: 0.004 + rand() * 0.008, phase: rand() * 6.3 })
+    }
+
+    function trace(g, poly) {
+      poly.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)))
+      g.closePath()
+    }
+
+    // Draw something that may be behind a wall or the tower: the scenery clips it.
+    function occluded(x, y, at, reach, draw) {
+      const hits = baked.occluders.filter((o) => o.behind(x, y) && at.x + reach > o.box.x0 && at.x - reach < o.box.x1 && at.y + reach * 0.4 > o.box.y0 && at.y - reach * 2 < o.box.y1)
+      if (!hits.length) return draw()
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(0, 0, size.w, size.h)
+      for (const o of hits) for (const poly of o.polys) trace(ctx, poly)
+      ctx.clip('evenodd')
+      draw()
+      ctx.restore()
+    }
+
+    // ---- Particles: sparks, smoke, mist. A capped pool; when it is full, no more are made.
+
+    function emit(kind, x, y, z, n = 1) {
+      if (calm) return
+      for (let i = 0; i < n && particles.length < TM.maxParticles; i++) {
+        const r = Math.random
+        if (kind === 'spark') particles.push({ kind, x, y, z, vx: (r() - 0.5) * 1.6, vy: (r() - 0.5) * 1.6, vz: 1.2 + r() * 2.2, g: -4.5, life: 0, max: 0.45 + r() * 0.5, size: 1.2 + r() * 1.2, color: r() < 0.5 ? C.amber : mix(C.amber, C.white, 0.5) })
+        else if (kind === 'ember') particles.push({ kind, x: x + (r() - 0.5) * 0.5, y: y + (r() - 0.5) * 0.3, z, vx: (r() - 0.5) * 0.25, vy: 0.2 + r() * 0.3, vz: 0.5 + r() * 0.7, g: 0, life: 0, max: 1.2 + r() * 1.3, size: 1 + r(), color: C.amber })
+        else if (kind === 'smoke') particles.push({ kind, x, y, z, vx: 0.12 + (r() - 0.5) * 0.1, vy: -0.12 + (r() - 0.5) * 0.1, vz: 0.5 + r() * 0.25, g: 0, life: 0, max: 2.6 + r() * 1.4, size: 5 + r() * 4, color: C.faint })
+        else if (kind === 'mist') particles.push({ kind, x: x + (r() - 0.5) * 1.2, y: y + (r() - 0.5) * 1.2, z: z - r() * 1.2, vx: (r() - 0.5) * 0.2, vy: (r() - 0.5) * 0.2, vz: -0.4 - r() * 0.4, g: 0, life: 0, max: 1.6 + r() * 1.2, size: 2.5 + r() * 3, color: mix(C.blue, C.white, 0.5) })
+      }
+    }
+
+    function stepParticles(dt) {
+      const s = dt / 1000
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i]
+        p.life += s
+        if (p.life >= p.max) { particles[i] = particles[particles.length - 1]; particles.pop(); continue }
+        p.vz += p.g * s
+        p.x += p.vx * s; p.y += p.vy * s; p.z += p.vz * s
+      }
+    }
+
+    function drawParticles() {
+      ctx.save()
+      for (const p of particles) {
+        const at = screen(p.x, p.y, p.z)
+        const f = p.life / p.max
+        const glowing = p.kind === 'spark' || p.kind === 'ember'
+        ctx.globalCompositeOperation = glowing ? 'lighter' : 'source-over'
+        ctx.globalAlpha = glowing ? 1 - f : (p.kind === 'smoke' ? 0.16 : 0.09) * Math.sin(f * Math.PI)
+        ctx.fillStyle = p.color
+        const r = p.size * cam.zoom * (glowing ? 1 : 1 + f * 1.4)
+        ctx.beginPath(); ctx.arc(at.x, at.y, Math.max(0.6, r), 0, Math.PI * 2); ctx.fill()
+      }
+      ctx.restore()
+    }
+
+    // ---- Effects: short, and only ever because a poll saw something ------------
+
+    // An effect lives for `ms` and draws itself from how far through it is (0..1).
+    // `depth` puts it among the products and crew; without one it draws over them.
+    function effect(e) {
+      if (calm && !e.plain) return
+      effects.push({ t0: performance.now(), ...e })
+      if (effects.length > TM.maxEffects) effects.shift()
+    }
+
+    const ring = (x, y, z, color, ms = 800) => effect({ ms, draw: (f) => {
+      const at = screen(x, y, z)
+      ctx.strokeStyle = alpha(color, 1 - f)
+      ctx.lineWidth = Math.max(1, 3 * cam.zoom * (1 - f))
+      ctx.beginPath(); ctx.ellipse(at.x, at.y, (24 + 40 * A.easeOut(f)) * cam.zoom, (10 + 17 * A.easeOut(f)) * cam.zoom, 0, 0, Math.PI * 2); ctx.stroke()
+    } })
+
+    // A letter from one place to another, in an arc.
+    function letter(from, to) {
+      const heading = Math.atan2(screen(to.x, to.y, to.z).y - screen(from.x, from.y, from.z).y, screen(to.x, to.y, to.z).x - screen(from.x, from.y, from.z).x)
+      effect({ ms: TM.letterMs, draw: (f) => {
+        const e = ease(f)
+        P.plane(pen, from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e, from.z + (to.z - from.z) * e + Math.sin(f * Math.PI) * 1.4, heading - Math.cos(f * Math.PI) * 0.35, Math.min(1, 4 * f, 4 * (1 - f)))
+      } })
+    }
+
+    const gateAt = () => { const d = geo.districts.get('gate'); return { x: d.rect.x + d.rect.w / 2, y: d.rect.y + d.rect.h / 2, z: d.lift, ...OW.scene.GATE } }
+    const authorAt = () => { const p = world.people.find((x) => x.who === 'author'); const d = geo.districts.get('receiving'); return p ? { x: p.x, y: p.y + 0.4, z: d.lift + 1.9 } : { x: d.rect.x + 0.3 * d.rect.w, y: d.rect.y + 0.4, z: d.lift + 1.9 } }
 
     // ---- Products -----------------------------------------------------------
-
-    function gem(g, ramp) {
-      poly(g, [{ x: -26, y: -24 }, { x: 0, y: -24 }, { x: 0, y: 2 }], ramp[1])
-      poly(g, [{ x: 0, y: -24 }, { x: 26, y: -24 }, { x: 0, y: 2 }], ramp[2])
-      poly(g, [{ x: -16, y: -37 }, { x: 0, y: -37 }, { x: 0, y: -24 }, { x: -26, y: -24 }], ramp[0])
-      poly(g, [{ x: 0, y: -37 }, { x: 16, y: -37 }, { x: 26, y: -24 }, { x: 0, y: -24 }], ramp[1])
-    }
-
-    function canister(g, ramp) {
-      g.fillStyle = ramp[2]
-      g.beginPath(); g.ellipse(0, -3, 15, 6, 0, 0, Math.PI * 2); g.fill()
-      g.fillStyle = ramp[1]
-      g.fillRect(-15, -33, 15, 30)
-      g.fillStyle = ramp[2]
-      g.fillRect(0, -33, 15, 30)
-      g.fillStyle = ramp[3]
-      g.fillRect(-15, -21, 30, 3)
-      g.fillStyle = ramp[0]
-      g.beginPath(); g.ellipse(0, -33, 15, 6, 0, 0, Math.PI * 2); g.fill()
-    }
-
-    function drawProduct(g, s, pulse) {
-      const p = screen(s.x, s.y, s.z)
-      const k = cam.zoom * s.scale * PRODUCT
-      const view = s.view
-      const key = tone(view)
-      const ramp = RAMPS[key]
-      g.save()
-      g.globalAlpha = s.alpha
-      g.translate(p.x, p.y)
-      // The ground under it: a shadow, the repo's ribbon, and the ring that marks the job in focus.
-      g.fillStyle = alpha(C.black, 0.45)
-      g.beginPath(); g.ellipse(0, 0, 22 * k, 9 * k, 0, 0, Math.PI * 2); g.fill()
-      if (view.repoColor) {
-        g.strokeStyle = view.repoColor
-        g.lineWidth = Math.max(1.5, 3 * k)
-        g.beginPath(); g.ellipse(0, 0, 25 * k, 11 * k, 0, 0, Math.PI * 2); g.stroke()
-      }
-      if (view.live) {
-        g.strokeStyle = alpha(C.cyan, 0.25 + 0.55 * pulse)
-        g.lineWidth = Math.max(1, 2 * k)
-        g.beginPath(); g.ellipse(0, 0, (29 + 3 * pulse) * k, (13 + 1.5 * pulse) * k, 0, 0, Math.PI * 2); g.stroke()
-      }
-      if (selected === s.id) {
-        g.strokeStyle = C.cyan
-        g.lineWidth = Math.max(2, 3 * k)
-        g.shadowColor = C.cyan
-        g.shadowBlur = 12
-        g.beginPath(); g.ellipse(0, 0, 34 * k, 16 * k, 0, 0, Math.PI * 2); g.stroke()
-        g.shadowBlur = 0
-      }
-      g.save()
-      g.scale(k, k)
-      if (view.kind === 'files') canister(g, ramp)
-      else if (view.kind === 'both') {
-        g.save(); g.translate(-9, 0); gem(g, ramp); g.restore()
-        g.save(); g.translate(22, 1); g.scale(0.62, 0.62); canister(g, ramp); g.restore()
-      } else gem(g, ramp)
-      g.restore()
-      // Never color alone: a job that waits on a person says so with a mark.
-      const mark = !view.known || view.stage === 'needs-info' ? '?' : view.stage === 'needs-human' ? '!' : view.stage === 'rejected' ? '×' : null
-      const px = clamp(11 * k, 8, 13)
-      g.textAlign = 'center'
-      g.lineJoin = 'round'
-      g.strokeStyle = alpha(C.black, 0.9)
-      if (mark) {
-        g.font = `800 ${clamp(17 * k, 10, 20)}px ${SANS}`
-        g.textBaseline = 'bottom'
-        g.lineWidth = 4
-        g.strokeText(mark, 0, -40 * k)
-        g.fillStyle = key === 'unknown' ? C.magenta : ramp[1] === C.faint ? C.muted : ramp[1]
-        g.fillText(mark, 0, -40 * k)
-      }
-      g.font = `600 ${px}px ${MONO}`
-      g.textBaseline = 'top'
-      g.lineWidth = 3
-      g.strokeText(view.num, 0, 6 * k)
-      g.fillStyle = key === 'magenta' || key === 'unknown' ? C.magenta : C.text
-      g.fillText(view.num, 0, 6 * k)
-      g.restore()
-    }
-
-    // ---- Animation: poses on their way to their targets ---------------------
 
     function addButton(s) {
       const b = document.createElement('button')
@@ -410,8 +257,9 @@
 
     function label(s) {
       const v = s.view
+      const seals = G.sealsOf(v).map((e) => `${e.label} ${e.verdict}${e.advisory ? ' (advisory)' : ''}`).join(', ')
       const text = `${v.num}, ${v.title}. ${v.districtName}, ${v.known ? v.stage : `unknown stage ${v.stage}`}`
-        + (v.round ? `, round ${v.round}` : '')
+        + (v.round ? `, round ${v.round}` : '') + (seals ? `. ${seals}` : '')
       if (s.button.getAttribute('aria-label') !== text) s.button.setAttribute('aria-label', text)
     }
 
@@ -419,8 +267,8 @@
       for (const s of sprites.values()) {
         const p = screen(s.x, s.y, s.z)
         const k = cam.zoom * s.scale * PRODUCT
-        const [w, h] = [Math.max(26, 60 * k), Math.max(30, 64 * k)]
-        const css = `translate(${(p.x - w / 2).toFixed(1)}px, ${(p.y - h * 0.72).toFixed(1)}px)`
+        const [w, h] = [Math.max(26, 62 * k), Math.max(30, 78 * k)]
+        const css = `translate(${(p.x - w / 2).toFixed(1)}px, ${(p.y - h * 0.82).toFixed(1)}px)`
         if (s.css !== css) { s.button.style.transform = css; s.css = css }
         const dims = `${w.toFixed(0)}x${h.toFixed(0)}`
         if (s.dims !== dims) { s.button.style.width = `${w.toFixed(0)}px`; s.button.style.height = `${h.toFixed(0)}px`; s.dims = dims }
@@ -438,11 +286,13 @@
 
     function settle(s) {
       s.transit = null
+      s.ceremony = null
+      s.carried = null
       s.jump = false
       s.x = s.target.x; s.y = s.target.y; s.scale = s.target.scale
-      s.extra = 0
+      s.extra = s.target.stand || 0
       s.lift = s.target.z
-      s.z = s.lift
+      s.z = s.lift + s.extra
     }
 
     function startTransit(item, now) {
@@ -452,7 +302,7 @@
       let plan = arriving ? OW.motion.arrival() : OW.motion.plan(item.from, item.to)
       if (plan && arriving && item.to !== 'intake') {
         const rest = OW.motion.plan('intake', item.to)
-        plan = rest ? { hops: rest.hops + 1, legs: [...plan.legs, ...rest.legs].slice(0, T.timing.maxHops), snap: rest.hops + 1 > T.timing.maxHops } : null
+        plan = rest ? { hops: rest.hops + 1, legs: [...plan.legs, ...rest.legs].slice(0, TM.maxHops), snap: rest.hops + 1 > TM.maxHops } : null
       }
       if (!plan) {
         // No way to walk it (an unknown stage, a move the factory doesn't make): put it there.
@@ -462,19 +312,87 @@
         if (!s.jump) settle(s)
         return
       }
-      const names = plan.legs.flatMap((leg, i) => (i ? leg.slice(1) : leg))
-      const pts = names.map((n) => { const node = geo.nodes.get(n); return { x: node.x, y: node.y, e: node.z } })
-      if (arriving) { s.x = pts[0].x; s.y = pts[0].y; s.lift = 0; s.extra = 0 } else pts.unshift({ x: s.x, y: s.y, e: s.extra })
-      if (!plan.snap) pts.push({ x: s.target.x, y: s.target.y, e: 0 })
+      let names = plan.legs.flatMap((leg, i) => (i ? leg.slice(1) : leg))
+      // A job that merges stops at the quay: the crew gather round it, and it leaves by boat.
+      const quay = item.to === 'merged' && plan.hops === 1 && !plan.snap && !calm ? names.indexOf('dock') : -1
+      if (quay !== -1) names = names.slice(0, quay + 1)
+      const pts = names.map((n) => {
+        const node = geo.nodes.get(n)
+        const rail = n.startsWith('rail') && node.z ? node.z : 0
+        return { x: node.x, y: node.y, e: rail ? rail - HANG : node.z, rail }
+      })
+      if (arriving && item.returning && world.people.some((p) => p.who === 'driver')) {
+        // A reopened ticket comes off the return truck, not down the tube.
+        const d = world.people.find((p) => p.who === 'driver')
+        pts.splice(0, pts.length, { x: d.x - 0.2, y: d.y, e: 0.9, rail: 0 })
+      }
+      if (arriving) { s.x = pts[0].x; s.y = pts[0].y; s.lift = 0; s.extra = pts[0].e } else pts.unshift({ x: s.x, y: s.y, e: s.extra, rail: 0 })
+      if (!plan.snap && quay === -1) pts.push({ x: s.target.x, y: s.target.y, e: s.target.stand || 0, rail: 0 })
       const at = [0]
-      for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y))
+      for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) + Math.abs(pts[i].e - pts[i - 1].e) * 0.8)
+      const slow = s.view.risk === T.product.slowRisk ? T.product.slowBy : 1
       s.wait = false
-      s.transit = { pts, at, total: at[at.length - 1], t0: now, ms: OW.motion.duration(at[at.length - 1], plan.hops), scale0: s.scale, snap: plan.snap }
+      s.transit = { pts, at, total: at[at.length - 1], t0: now, ms: OW.motion.duration(at[at.length - 1], plan.hops) * slow, scale0: s.scale, snap: plan.snap, after: quay !== -1 ? 'merge' : null }
+    }
+
+    // The merge: a circle of the crew that worked on it, then the crane, then the boat.
+    function beginCeremony(s, now) {
+      const v = s.view
+      const dock = world.docks.find((d) => d.repo === v.repo) || world.docks[0]
+      const berth = { x: dock.x + 0.85, y: dock.y + 0.85 }
+      s.ceremony = { t0: now, x: s.x, y: s.y, bx: berth.x, by: berth.y, dock }
+      const roles = [{ role: 'builder', prop: 'hammer', tier: T.crew.tiers.opus },
+        ...v.reviewers.filter((r) => REVIEWER.has(r)).map((r) => ({ role: `reviewer-${r}`, prop: REVIEWER.get(r).prop, tier: OW.state.tier(v.models[r]) })),
+        { role: 'approver', prop: 'stamp', tier: T.crew.tiers.opus }].slice(0, 8)
+      const total = TM.circleMs + TM.craneMs * 0.6
+      const [cx, cy] = [s.x, s.y]
+      roles.forEach((r, i) => {
+        // Around the back and the sides, so nobody stands between the viewer and the product.
+        const a = Math.PI * (0.58 + (1.34 * (i + 0.5)) / roles.length)
+        const [ux, uy] = [Math.cos(a), Math.sin(a)]
+        const recipe = K.recipe(`${r.role}:${v.num}`)
+        effect({ ms: total, depth: () => cx + cy + (ux + uy) * 1.75, at: () => ({ x: cx + ux * 1.75, y: cy + uy * 1.75 }), draw: (f) => {
+          const t = f * total
+          const walkIn = clamp(t / 900, 0, 1)
+          const walkOut = clamp((t - TM.circleMs) / (total - TM.circleMs), 0, 1)
+          const dist = 1.75 + (1 - ease(walkIn)) * 2.4 + ease(walkOut) * 2.4
+          const moving = walkIn < 1 || walkOut > 0
+          const at = screen(cx + ux * dist, cy + uy * dist, 0)
+          ctx.save()
+          ctx.globalAlpha = Math.min(walkIn * 2, 1, (1 - walkOut) * 2)
+          ctx.translate(at.x, at.y)
+          const facing = ((cx - cy) - (cx + ux * dist - cy - uy * dist)) * (walkOut > 0 ? -1 : 1)
+          ctx.scale(cam.zoom * ROBOT * (facing < 0 ? -1 : 1), cam.zoom * ROBOT)
+          K.robot(ctx, { recipe, prop: r.prop, tier: r.tier, advisory: false, light: 1, t: amb, pose: K.pose(moving ? 'walk' : 'cheer', amb, recipe.phase * 3) })
+          ctx.restore()
+        } })
+      })
+      effect({ ms: total, depth: () => cx + cy - 0.6, at: () => ({ x: cx - 0.5, y: cy - 0.5 }), draw: (f) => {
+        const level = Math.min(1, f * 6, (1 - f) * 5)
+        P.lantern(pen, cx - 0.62, cy - 0.62, 0, amb, level, calm)
+        if (Math.random() < 0.35) emit('spark', cx - 0.62, cy - 0.62, 1.4)
+      } })
+    }
+
+    function sail(s, c) {
+      const v = s.view
+      const cargo = { view: { ...v, kind: v.kind === 'both' ? 'code' : v.kind, compact: true, done: true, stage: 'merged', live: false, repoColor: null, reopen: null, splitColors: [] }, facets: 7, raw: false }
+      const from = { x: c.bx, y: c.by }
+      const to = geo.harbor.exit
+      cues.boatsAway.set(c.dock.repo, performance.now() + TM.boatMs + 900)
+      effect({ ms: TM.boatMs, plain: true, depth: (f) => from.x + from.y + (to.x + to.y - from.x - from.y) * ease(f) + 0.5, draw: (f) => {
+        const e = ease(f)
+        P.boat(pen, from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e, c.dock.color, Math.sin(amb * 2) * 1.2, 1 - clamp((f - 0.62) / 0.38, 0, 1), (g) => {
+          g.scale(0.5, 0.5)
+          G.body(g, { ...cargo, t: amb, calm, selected: false, pulse: 0, carried: true })
+        })
+      } })
     }
 
     function step(s, now, dt) {
-      const fade = dt / T.timing.fadeMs
+      const fade = dt / TM.fadeMs
       const tr = s.transit
+      s.carried = null
       if (tr) {
         const f = clamp((now - tr.t0) / tr.ms, 0, 1)
         const d = ease(f) * tr.total
@@ -486,22 +404,44 @@
         s.x = a.x + (b.x - a.x) * t
         s.y = a.y + (b.y - a.y) * t
         s.extra = a.e + (b.e - a.e) * t
-        s.scale = tr.scale0 + (s.target.scale - tr.scale0) * f
+        // On its way to the quay to merge it stays full size: it shrinks into its case later.
+        if (tr.after !== 'merge') s.scale = tr.scale0 + (s.target.scale - tr.scale0) * f
+        if (a.rail || b.rail) s.carried = { top: Math.max(a.rail, b.rail), ground: true }
         if (f >= 1) {
           s.transit = null
           queue.finish(s.id)
-          s.jump = tr.snap
+          if (tr.after === 'merge') beginCeremony(s, now)
+          else {
+            s.jump = tr.snap
+            if (s.target.station === 'rejected') { const b0 = s.target; effect({ ms: 1200, draw: (g) => pen.glow(b0.x, b0.y, b0.z + 0.4, 2.2, C.muted, 0.4 * (1 - g)) }) }
+          }
+        }
+      } else if (s.ceremony) {
+        const c = s.ceremony
+        const el = now - c.t0
+        if (el < TM.circleMs) { s.x = c.x; s.y = c.y; s.extra = 0.12 } else if (el < TM.circleMs + TM.craneMs) {
+          const f = (el - TM.circleMs) / TM.craneMs
+          const over = ease(clamp((f - 0.28) / 0.46, 0, 1))
+          s.x = c.x + (c.bx - c.x) * over
+          s.y = c.y + (c.by - c.y) * over
+          s.extra = 0.12 + 2.0 * ease(clamp(f / 0.34, 0, 1)) - 1.75 * ease(clamp((f - 0.72) / 0.28, 0, 1))
+          s.carried = { top: 3.3, ground: false }
+        } else {
+          // Onto the boat and away; a gem goes into a case on the Done Shelf.
+          sail(s, c)
+          s.alpha = 0
+          settle(s)
         }
       } else if (s.jump) {
         // Out here, back in where it belongs.
         s.alpha = Math.max(0, s.alpha - fade * 2)
         if (s.alpha === 0) settle(s)
       } else if (!s.wait && queue.state(s.id) === null) {
-        const pull = 1 - Math.exp(-dt / (T.timing.settleMs / 3))
+        const pull = 1 - Math.exp(-dt / (TM.settleMs / 3))
         s.x += (s.target.x - s.x) * pull
         s.y += (s.target.y - s.y) * pull
         s.scale += (s.target.scale - s.scale) * pull
-        s.extra += (0 - s.extra) * pull
+        s.extra += ((s.target.stand || 0) - s.extra) * pull
         if (Math.abs(s.target.x - s.x) + Math.abs(s.target.y - s.y) < 0.01) { s.x = s.target.x; s.y = s.target.y; s.scale = s.target.scale }
       }
       const lift = OW.state.liftAt(s.x, s.y)
@@ -515,11 +455,407 @@
       }
     }
 
+    const since = (at, ms) => clamp((performance.now() - at) / ms, 0, 1)
+
+    function drawProduct(s) {
+      const at = screen(s.x, s.y, s.z)
+      const k = cam.zoom * s.scale * PRODUCT
+      const draw = () => {
+        if (s.carried) P.trolley(pen, s.x, s.y, s.carried.top, s.z + (G.height(s.view, s.target.raw) * s.scale * PRODUCT) / UP, s.carried.ground ? null : mix(C.lifted, C.blue, 0.4))
+        ctx.save()
+        ctx.globalAlpha = s.alpha
+        ctx.translate(at.x, at.y)
+        ctx.scale(k, k)
+        G.body(ctx, { view: s.view, facets: s.target.facets, raw: s.target.raw, t: amb, phase: s.phase, calm, selected: selected === s.id, pulse: calm ? 0.5 : 0.5 + 0.5 * Math.sin((amb * 1000 / TM.pulseMs) * Math.PI * 2), patchPop: since(s.pops.patch, 600), carried: Boolean(s.carried) })
+        ctx.restore()
+      }
+      occluded(s.x, s.y, at, 60 * k, draw)
+    }
+
+    function drawOverlay(s) {
+      const at = screen(s.x, s.y, s.z)
+      ctx.save()
+      ctx.globalAlpha = s.alpha
+      ctx.translate(at.x, at.y)
+      G.overlay(ctx, { view: s.view, raw: s.target.raw, k: cam.zoom * s.scale * PRODUCT, t: amb, calm, coinPop: since(s.pops.coin, TM.coinMs), sealPop: s.pops.seal && since(s.pops.seal.at, TM.sealMs) < 1 ? { name: s.pops.seal.name, t: since(s.pops.seal.at, TM.sealMs) } : null })
+      ctx.restore()
+    }
+
+    // ---- Crew: robots that come on shift when a stage starts and go off it when it ends
+
+    const hatchOf = (district) => geo.districts.get(district).hatch
+    const lightOf = (district) => lights.get(district) || 0
+
+    function syncCrew(animate) {
+      const now = performance.now()
+      const want = new Map(world.crew.slice(0, T.crew.max).map((m) => [m.key, m]))
+      for (const [key, m] of want) {
+        let a = actors.get(key)
+        if (!a) {
+          const h = hatchOf(m.district)
+          a = { key, m, recipe: K.recipe(m.seed), x: animate ? h.x : m.x, y: animate ? h.y : m.y, alpha: animate ? 0 : 1, state: animate ? 'enter' : 'work', glyph: null, until: 0, born: now }
+          actors.set(key, a)
+        }
+        a.m = m
+        if (a.state === 'leave' || a.state === 'salute') a.state = 'enter' // back on shift before it had left
+      }
+      for (const a of actors.values()) {
+        if (want.has(a.key) || a.state === 'leave' || a.state === 'salute') continue
+        if (!animate) { actors.delete(a.key); continue }
+        // A reviewer whose verdict is in shows it and salutes before walking out.
+        const v = a.m.reviewer && snapshot.byId.get(a.m.job)
+        const verdict = v && v.verdicts ? v.verdicts.reviews[a.m.reviewer] : null
+        a.glyph = verdict === 'PASS' ? 'check' : verdict === 'CHANGES' ? 'wrench' : null
+        a.state = a.glyph ? 'salute' : 'leave'
+        a.until = now + TM.saluteMs
+      }
+    }
+
+    function stepCrew(now, dt) {
+      const walk = (TM.walkTilesPerSecond * dt) / 1000
+      for (const a of [...actors.values()]) {
+        const leaving = a.state === 'leave'
+        if (a.state === 'salute') { if (now >= a.until) a.state = 'leave'; continue }
+        const goal = leaving ? hatchOf(a.m.district) : a.m
+        const [dx, dy] = [goal.x - a.x, goal.y - a.y]
+        const dist = Math.hypot(dx, dy)
+        a.moving = dist > 0.03
+        if (a.moving) { const stride = Math.min(dist, walk); a.x += (dx / dist) * stride; a.y += (dy / dist) * stride; a.heading = dx - dy }
+        const fade = dt / TM.crewFadeMs
+        if (leaving) {
+          if (dist < 0.9) a.alpha = Math.max(0, a.alpha - fade)
+          if (a.alpha === 0 || !a.moving) actors.delete(a.key)
+        } else {
+          a.alpha = Math.min(1, a.alpha + fade)
+          if (!a.moving && a.state === 'enter') a.state = 'work'
+        }
+        // A builder's hammer throws sparks off the bench where it lands.
+        if (a.state === 'work' && a.m.motion === 'hammer' && !a.moving) {
+          const strike = Math.abs(Math.sin((amb + a.recipe.phase * 3) * 0.75 * Math.PI * 2))
+          if (strike > 0.96 && a.struck !== true) { emit('spark', a.m.toward.x - 0.3, a.m.toward.y + 0.5, a.m.z + 0.7, 3); a.struck = true }
+          if (strike < 0.5) a.struck = false
+        }
+      }
+    }
+
+    function drawActor(a) {
+      const m = a.m
+      const at = screen(a.x, a.y, m.z)
+      const working = a.state === 'work' && !a.moving
+      const motion = a.state === 'salute' ? 'salute' : a.moving ? 'walk' : working ? m.motion : 'stand'
+      // Face the way it walks; at work, face the product.
+      const facing = a.moving ? a.heading : (m.toward.x - m.toward.y) - (a.x - a.y)
+      const k = cam.zoom * ROBOT * (m.offDuty ? 1 : Math.max(0.8, m.scale))
+      occluded(a.x, a.y, at, 40 * k, () => {
+        ctx.save()
+        ctx.globalAlpha = a.alpha
+        ctx.translate(at.x, at.y)
+        ctx.scale(k * (facing < 0 ? -1 : 1), k)
+        K.robot(ctx, { recipe: a.recipe, prop: m.prop, tier: m.tier, advisory: m.advisory, light: lightOf(m.district), t: amb + a.recipe.phase * 3, glyph: a.glyph, pose: K.pose(motion, amb + a.recipe.phase * 3, a.recipe.phase) })
+        ctx.restore()
+      })
+    }
+
+    // ---- People: there when a human is involved, and only then -----------------
+
+    function stepPeople(dt) {
+      const want = new Map(world.people.map((p) => [p.who, p]))
+      for (const [who, p] of want) {
+        const a = people.get(who) || { who, alpha: still ? 1 : 0 }
+        a.p = p
+        people.set(who, a)
+      }
+      const fade = dt / TM.fadeMs
+      for (const a of [...people.values()]) {
+        const here = want.has(a.who)
+        a.alpha = clamp(a.alpha + (here ? fade : -fade), 0, 1)
+        if (!here && a.alpha === 0) people.delete(a.who)
+      }
+    }
+
+    function drawPerson(a) {
+      const p = a.p
+      const author = a.who === 'author'
+      const at = screen(p.x, p.y + (author ? 0.42 : 0), p.z + (author ? 1.08 : 0))
+      ctx.save()
+      ctx.globalAlpha = a.alpha
+      ctx.translate(at.x, at.y)
+      ctx.scale(cam.zoom * ROBOT, cam.zoom * ROBOT)
+      // People are the only ones who look back at the viewer and wave.
+      const waving = !calm && (amb + A.hash(a.who) % 7) % 7 < 1.4
+      K.person(ctx, { who: a.who, seed: a.who, t: amb, light: Math.max(0.35, lightOf(p.district)), waving, half: author, prop: author ? 'letter' : a.who === 'operator' ? 'wrench' : a.who === 'courier' ? 'parcel' : null })
+      ctx.restore()
+    }
+
+    // ---- Lights ------------------------------------------------------------------
+
+    function stepLights(dt, snapNow) {
+      const here = new Set(world.districts.map((d) => d.id))
+      for (const d of world.districts) {
+        const goal = d.lit ? 1 : 0
+        const was = lights.has(d.id) ? lights.get(d.id) : snapNow ? goal : 0
+        lights.set(d.id, snapNow ? goal : was + clamp(goal - was, -dt / TM.lightMs, dt / TM.lightMs))
+      }
+      for (const id of lights.keys()) if (!here.has(id)) lights.delete(id)
+    }
+
+    // ---- What the jobs say about the set pieces -------------------------------------
+
+    const at = (station) => (world.slots[station] || []).filter(Boolean)
+    const settled = (id) => { const s = sprites.get(id); return s && !s.transit && !s.jump && !s.wait && !s.ceremony && queue.state(id) === null }
+
+    // The arch's lamps say what the gate said about the product under it: ticking
+    // while it runs, then green or pink for as long as that product stays.
+    function gateMode(now) {
+      const under = at('gate').filter(settled).map((id) => snapshot.byId.get(id).verdicts)
+      if (now - cues.gateFail < 1600 || under.some((v) => v && v.gate === 'FAIL')) return 'fail'
+      if (now - cues.gatePass < 2400 || under.some((v) => v && v.gate === 'PASS')) return 'pass'
+      return under.length ? 'run' : 'off'
+    }
+
+    function fixtures(list, now) {
+      const F = baked.fixtures
+      const lensZ = geo.districts.get('lens').lift
+      for (const ring of world.rings) {
+        const view = ring.job ? snapshot.byId.get(ring.job) : null
+        const here = ring.job && settled(ring.job)
+        for (const st of ring.stations) {
+          list.push({ depth: st.x + st.y, draw: () => {
+            if (!st.routed) return P.dustSheet(pen, st, ring, lensZ, lightOf('lens'))
+            P.lensPost(pen, st, ring, lensZ, st.staffed && here)
+            if (st.staffed && here) P.beam(pen, { x: st.x, y: st.y, z: lensZ + 1.0 * ring.scale }, { x: ring.x, y: ring.y, z: lensZ + 0.9 * ring.scale }, view.kind === 'files', amb, calm ? 0.8 : 0.75 + 0.25 * Math.sin(amb * 3 + st.x))
+          } })
+        }
+      }
+      const gate = gateAt()
+      const mode = gateMode(now)
+      list.push({ depth: gate.x + gate.y - gate.half - 0.2, draw: () => {
+        P.gateLamps(pen, gate, mode, amb)
+        if (mode === 'run') P.scan(pen, gate, calm ? 0.5 : 0.5 + 0.5 * Math.sin(amb * 2.2), C.cyan, 0.8)
+        if (mode === 'pass') { const f = since(cues.gatePass, TM.sweepMs); if (f < 1) P.scan(pen, gate, Math.sin(f * Math.PI), C.pass, 1.3) }
+      } })
+      if (F.tower) {
+        const approving = at('approve').some(settled)
+        const slam = since(cues.slam, TM.stampMs)
+        const down = slam < 1 ? (slam < 0.22 ? ease(slam / 0.22) : slam < 0.6 ? 1 : 1 - ease((slam - 0.6) / 0.4)) : approving ? 0.3 + (calm ? 0 : 0.07 * Math.sin(amb * 1.3)) : 0
+        list.push({ depth: F.tower.press.x + F.tower.press.y + 0.2, draw: () => P.press(pen, F.tower.press, geo.districts.get('tower').lift, down, slam < 1 ? cues.slamColor : mix(C.purple, C.white, 0.3)) })
+        const escalated = snapshot.jobs.some((v) => v.stage === 'needs-human' && v.cause && v.cause.kind === 'approver')
+        list.push({ depth: F.tower.lamps.x + F.tower.lamps.y + 3, draw: () => P.lampStack(pen, F.tower.lamps, ['pilot', approving ? 'run' : 'off', now - cues.approved < 3500 ? 'pass' : escalated ? 'human' : 'off'], amb) })
+      }
+      if (F.alarm) {
+        const waiting = at('needs-human')
+        // The settled alarm: a slow pulse, never faster than once a second.
+        const level = waiting.length ? (calm ? 0.85 : 0.6 + 0.4 * Math.sin(amb * Math.PI)) : 0
+        list.push({ depth: F.alarm.beacon.x + F.alarm.beacon.y, draw: () => P.beacon(pen, F.alarm.beacon, C.magenta, level) })
+        if (waiting.length) list.push({ depth: F.alarm.panel.x + F.alarm.panel.y + 0.2, draw: () => P.panel(pen, F.alarm.panel, waiting.slice(0, 2).map((id) => snapshot.byId.get(id).num).join(' '), Math.max(0, waiting.length - 2)) })
+      }
+      if (F.handoff) {
+        const waiting = at('handoff').length
+        const color = mix(C.amber, C.cyan, calm ? 0.3 : 0.5 + 0.5 * Math.sin(amb * 0.9))
+        list.push({ depth: F.handoff.beacon.x + F.handoff.beacon.y, draw: () => P.beacon(pen, F.handoff.beacon, color, waiting ? 0.7 + (calm ? 0 : 0.2 * Math.sin(amb * 1.8)) : 0) })
+      }
+      if (F.done) list.push({ depth: F.done.flag.x + F.done.flag.y, draw: () => P.flag(pen, F.done.flag, cues.flagUp, amb, calm) })
+      // The round counter on each bench with a job on it.
+      const forge = geo.districts.get('forge')
+      for (const pad of world.pads) {
+        if (pad.station !== 'build' || pad.free) continue
+        const view = snapshot.byId.get(world.slots.build[pad.slot])
+        if (view && view.round) list.push({ depth: pad.x + pad.y + 0.9, draw: () => P.plate(pen, pad.x + 0.62 * pad.scale, pad.y + 0.66 * pad.scale, forge.lift + 0.22, view.round, view.roundLimit) })
+      }
+      for (const dock of world.docks) {
+        const away = cues.boatsAway.get(dock.repo) || 0
+        const back = clamp((now - away) / 900, 0, 1)
+        if (back > 0) list.push({ depth: dock.x + dock.y + 1.7, draw: () => P.boat(pen, dock.x + 0.85, dock.y + 0.85, dock.color, calm ? 0 : Math.sin(amb * 1.4 + dock.x) * 1.3, back, null) })
+      }
+      const driver = people.get('driver')
+      if (driver) list.push({ depth: driver.p.x + driver.p.y - 0.4, draw: () => P.truck(pen, driver.p.x - 1.5, driver.p.y + 0.1, 0, driver.alpha) })
+    }
+
+    // ---- The path trail of the job in focus -------------------------------------------
+
+    function trail() {
+      const s = sprites.get(selected)
+      if (!s) return
+      const v = s.view
+      const ends = v.kind === 'files' ? ['handoff', 'delivered'] : v.kind === 'both' ? ['handoff', 'merged'] : ['merged']
+      const line = [...TRAIL, ...ends]
+      const cleared = s.target.facets
+      const node = (name) => { const n = geo.nodes.get(name); return { x: n.x, y: n.y, z: OW.state.liftAt(n.x, n.y) } }
+      const walk = (from, to, color, dash) => {
+        const names = OW.motion.route(from, to)
+        if (!names) return
+        const pts = names.filter((n) => !n.startsWith('rail')).map(node).map((n) => [n.x, n.y, n.z + 0.03])
+        pen.line(pts, 2.4, color, dash)
+      }
+      for (let i = 1; i < line.length; i++) {
+        const done = i < cleared || (i === cleared && line[i] === v.station) || (v.done && v.stage !== 'rejected')
+        walk(line[i - 1], line[i], done ? alpha(C.cyan, 0.8) : alpha(C.muted, 0.5), done ? null : [3, 7])
+      }
+      // Off the main line: waiting on someone, or scrapped.
+      if (!line.includes(v.station)) walk(line[clamp(cleared, 0, TRAIL.length - 1)], v.station, alpha(v.stage === 'needs-human' || !v.known ? C.magenta : C.amber, 0.8), [3, 6])
+      if (v.round > 1) {
+        // The rework loop it has been round, with a patch for each time.
+        const rail = OW.motion.route('review', 'build').filter((n) => n.startsWith('rail') && geo.nodes.get(n).z).map((n) => { const p = geo.nodes.get(n); return [p.x, p.y, p.z + 0.12] })
+        pen.line(rail, 3, alpha(C.amber, 0.9), [5, 5])
+        const mid = geo.nodes.get('rail-2')
+        pen.at(mid.x, mid.y, mid.z + 0.75, (g) => {
+          g.beginPath(); A.rr(g, -13, -8, 26, 16, 5); g.fillStyle = alpha(C.charcoal, 0.9); g.fill()
+          g.save(); g.translate(-5, 0); A.icon(g, 'patch', 9, mix(C.text, C.amber, 0.22)); g.restore()
+          g.fillStyle = C.amber; g.font = '700 8px ui-monospace, Menlo, Consolas, monospace'; g.textAlign = 'left'; g.textBaseline = 'middle'
+          g.fillText(`${v.round - 1}`, 2, 0.5)
+        })
+      }
+      line.forEach((name, i) => {
+        const n = node(name)
+        const here = name === v.station
+        const done = i < cleared || (v.done && v.stage !== 'rejected')
+        if (here) return // the product's own glowing ring marks where it is
+        if (done) pen.disc(n.x, n.y, n.z + 0.04, 0.2, C.cyan)
+        else { pen.disc(n.x, n.y, n.z + 0.04, 0.2, alpha(C.charcoal, 0.9)); pen.hoop(n.x, n.y, n.z + 0.04, 0.2, C.muted, 1.5) }
+      })
+    }
+
+    // ---- A frame ------------------------------------------------------------------------
+
+    function ambient(dt) {
+      if (calm) return
+      const forge = geo.districts.get('forge')
+      const lit = lightOf('forge')
+      const [fx, fy] = [forge.rect.x + geo.wall + 1.3, forge.rect.y + geo.wall + 2.2]
+      // Embers from the forge mouth, smoke from its chimney: more when it is working.
+      if (Math.random() < (0.02 + 0.2 * lit) * (dt / 16)) emit('ember', fx, fy, forge.lift + 0.7)
+      if (Math.random() < 0.05 * lit * (dt / 16)) emit('smoke', fx, fy - 1.2, forge.lift + 4.1)
+      for (const f of baked.falls) if (Math.random() < 0.035 * (dt / 16)) emit('mist', f.x, f.y, -0.6)
+      const up = world.products.some((p) => p.station === 'delivered') ? 1 : 0
+      cues.flagUp += clamp(up - cues.flagUp, -dt / 700, dt / 700)
+    }
+
+    function drawGround() {
+      // The belts move at a walking pace, even when empty.
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(0, 0, size.w, size.h)
+      for (const o of baked.occluders) for (const poly of o.polys) trace(ctx, poly)
+      ctx.clip('evenodd')
+      const now = performance.now()
+      pen.floor(0.025, (g) => {
+        g.lineCap = 'round'
+        g.lineWidth = 0.09
+        g.strokeStyle = alpha(mix(C.blue, C.white, 0.35), 0.75)
+        g.setLineDash([0.16, 0.62])
+        for (const b of baked.belts) {
+          const back = (reverse.get(b.edge) || 0) > now
+          g.lineDashOffset = -amb * 0.9 * (back ? -1 : 1)
+          g.beginPath(); g.moveTo(b.a.x, b.a.y); g.lineTo(b.b.x, b.b.y); g.stroke()
+        }
+        g.setLineDash([])
+      })
+      ctx.restore()
+      // Glints on the water.
+      ctx.save()
+      ctx.lineCap = 'round'
+      ctx.lineWidth = Math.max(0.75, 1.5 * cam.zoom)
+      for (const s of shimmer) {
+        const [a, b] = [screen(s.x - s.len / 2, s.y + s.len / 2), screen(s.x + s.len / 2, s.y - s.len / 2)]
+        ctx.strokeStyle = alpha(mix(C.cyan, C.white, 0.5), 0.1 + 0.26 * (0.5 + 0.5 * Math.sin(amb * 1.1 + s.phase)))
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke()
+      }
+      ctx.restore()
+    }
+
+    function drawAir() {
+      // Dust adrift in the dark, and a maintenance drone on its rounds. Decoration: small, slow, dull.
+      ctx.save()
+      ctx.fillStyle = C.text
+      for (const m of motes) {
+        const x = ((m.x + amb * m.speed) % 1) * size.w
+        const y = ((m.y + Math.sin(amb * 0.1 + m.phase) * 0.012 + 1) % 1) * size.h
+        ctx.globalAlpha = 0.06 + 0.07 * (0.5 + 0.5 * Math.sin(amb * 0.6 + m.phase))
+        ctx.fillRect(x, y, m.size, m.size)
+      }
+      ctx.restore()
+      if (!calm) {
+        const [a, b] = [geo.nodes.get('rail-1'), geo.nodes.get('rail-3u')]
+        const f = 0.5 - 0.5 * Math.cos(amb * 0.07)
+        P.drone(pen, a.x + (b.x - a.x) * f - 1.4, a.y + (b.y - a.y) * f - 1.2, 4.4, amb)
+      }
+    }
+
+    function draw(now) {
+      const key = layoutKey()
+      if (key !== sceneKey) { bake(); sceneKey = key }
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.globalAlpha = 1
+      ctx.drawImage(dimScene, 0, 0)
+      ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0)
+      // Each district's lights, as far up as its work has brought them, breathing a little.
+      for (const d of world.districts) {
+        const level = lightOf(d.id)
+        const h = baked.hulls.get(d.id)
+        if (level < 0.01 || !h) continue
+        ctx.save()
+        ctx.beginPath()
+        for (const poly of h.hulls) trace(ctx, poly)
+        ctx.clip()
+        ctx.globalAlpha = level * (calm ? 1 : 0.955 + 0.045 * Math.sin(amb * 0.8 + d.rect.x))
+        const [x, y, w, hh] = [Math.max(0, h.x0), Math.max(0, h.y0), Math.min(size.w, h.x1) - Math.max(0, h.x0), Math.min(size.h, h.y1) - Math.max(0, h.y0)]
+        if (w > 0 && hh > 0) ctx.drawImage(litScene, x * size.dpr, y * size.dpr, w * size.dpr, hh * size.dpr, x, y, w, hh)
+        ctx.restore()
+      }
+      guard('the ground', drawGround)
+      guard('the trail', trail)
+
+      // Everything that stands on the island, back to front.
+      const list = []
+      for (const s of sprites.values()) if (s.alpha > 0) list.push({ depth: s.x + s.y, draw: () => drawProduct(s) })
+      for (const a of actors.values()) list.push({ depth: a.x + a.y, draw: () => drawActor(a) })
+      for (const a of people.values()) list.push({ depth: a.p.x + a.p.y + 0.6, draw: () => drawPerson(a) })
+      guard('the set pieces', () => fixtures(list, now))
+      const over = []
+      for (const e of effects) {
+        const f = clamp((now - e.t0) / e.ms, 0, 1)
+        if (e.depth) list.push({ depth: e.depth(f), draw: () => e.draw(f) })
+        else over.push(() => e.draw(f))
+      }
+      list.sort((a, b) => a.depth - b.depth)
+      for (const item of list) guard('something on the island', item.draw)
+      guard('the particles', drawParticles)
+      for (const fn of over) guard('an effect', fn)
+
+      // What is written: the board's chips at the lens stations and the gate, then each product's own.
+      guard('the chips', () => {
+        const lensZ = geo.districts.get('lens').lift
+        for (const ring of world.rings) {
+          if (!ring.job) continue
+          for (const st of ring.stations) {
+            if (!st.routed) continue
+            const side = st.side
+            const p = screen(st.stand.x, st.stand.y, lensZ)
+            ctx.save()
+            ctx.translate(p.x + side * 21 * cam.zoom * ring.scale, p.y - 26 * cam.zoom * ring.scale)
+            G.chip(ctx, { label: st.short, verdict: st.verdict, advisory: st.advisory }, cam.zoom * ring.scale, st.staffed, side)
+            ctx.restore()
+          }
+        }
+        const gate = gateAt()
+        const mode = gateMode(now)
+        if (mode !== 'off') {
+          const p = screen(gate.x + 0.3, gate.y - gate.half - 0.4, gate.z + gate.top + 0.9)
+          ctx.save(); ctx.translate(p.x, p.y)
+          G.chip(ctx, { label: 'gate', verdict: mode === 'pass' ? 'PASS' : mode === 'fail' ? 'FAIL' : 'pending', advisory: false }, cam.zoom, mode === 'run', 1)
+          ctx.restore()
+        }
+      })
+      for (const s of sprites.values()) if (s.alpha > 0) guard('a label', () => drawOverlay(s))
+      guard('the air', drawAir)
+    }
+
     function frame(now) {
       raf = 0
       if (!world) return
       const dt = clamp(now - lastFrame, 0, 100)
       lastFrame = now
+      if (!calm) amb = (now - t0) / 1000
       const { started, skipped } = queue.tick(now)
       for (const item of started) startTransit(item, now)
       for (const item of skipped) {
@@ -527,24 +863,15 @@
         if (s) { s.wait = false; s.jump = s.alpha > 0; if (!s.jump) settle(s) }
       }
       for (const s of [...sprites.values()]) step(s, now, dt)
+      stepCrew(now, dt)
+      stepPeople(dt)
+      stepLights(dt, false)
+      effects = effects.filter((e) => now - e.t0 < e.ms)
+      if (baked) ambient(dt)
+      stepParticles(dt)
       draw(now)
       place()
       schedule()
-    }
-
-    function draw(now) {
-      const key = layoutKey()
-      if (key !== sceneKey) { drawScene(); sceneKey = key }
-      ctx.setTransform(1, 0, 0, 1, 0, 0)
-      ctx.clearRect(0, 0, canvas.width, canvas.height)
-      ctx.drawImage(scene, 0, 0)
-      ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0)
-      // The board's pulse on a running card, here a ring under a running product.
-      const pulse = still ? 0.5 : 0.5 + 0.5 * Math.sin(((now - t0) / T.timing.pulseMs) * Math.PI * 2)
-      const order = [...sprites.values()].sort((a, b) => (a.x + a.y) - (b.x + b.y) || (a.id < b.id ? -1 : 1))
-      for (const s of order) {
-        if (s.alpha > 0) guard('a product', () => drawProduct(ctx, s, pulse))
-      }
     }
 
     // Frames only while the tab can be seen.
@@ -554,14 +881,76 @@
 
     function snap() {
       queue.clear()
+      effects = []
+      particles.length = 0
       for (const s of [...sprites.values()]) {
         if (s.leaving) { remove(s); continue }
         s.wait = false
         settle(s)
         s.alpha = 1
       }
+      if (world) {
+        syncCrew(false)
+        for (const a of [...actors.values()]) { if (a.state === 'leave' || a.state === 'salute') actors.delete(a.key); else { a.x = a.m.x; a.y = a.m.y; a.alpha = 1; a.state = 'work' } }
+        stepPeople(1e6)
+        stepLights(0, true)
+        cues.flagUp = world.products.some((p) => p.station === 'delivered') ? 1 : 0
+      }
       lastFrame = performance.now()
       if (world) { draw(lastFrame); place() }
+    }
+
+    // What a poll's events set off, beyond the moves themselves.
+    function cue(e, s, now) {
+      const v = s.view
+      if (e.type === 'gate-result') {
+        if (e.result === 'PASS') { cues.gatePass = now; cues.gateFail = -Infinity } else {
+          // The arch buzzes, an X flashes on the product and the belt runs backward. No siren: this is a round, not an alarm.
+          cues.gateFail = now; cues.gatePass = -Infinity
+          reverse.set('build>gate', now + 5000)
+          effect({ ms: 1500, draw: (f) => {
+            const p = screen(s.x, s.y, s.z + 1.2)
+            ctx.save()
+            ctx.globalAlpha = (1 - f) * (0.55 + 0.45 * Math.cos(f * 1.5 * TM.flashHz * Math.PI * 2))
+            ctx.translate(p.x, p.y)
+            A.icon(ctx, 'x', 44 * cam.zoom, C.magenta)
+            ctx.restore()
+          } })
+        }
+        s.pops.seal = { name: 'gate', at: now }
+      } else if (e.type === 'verdict') {
+        s.pops.seal = { name: e.reviewer, at: now }
+        const ring = world.rings.find((r) => r.job === e.job)
+        const st = ring && ring.stations.find((x) => x.name === e.reviewer)
+        const z = geo.districts.get('lens').lift
+        if (st) effect({ ms: 420, draw: (f) => P.beam(pen, { x: st.x, y: st.y, z: z + 1.0 * ring.scale }, { x: ring.x, y: ring.y, z: z + 0.9 * ring.scale }, false, amb, 2.6 * (1 - f)) })
+      } else if (e.type === 'decision') {
+        cues.slam = now
+        cues.slamColor = e.decision === 'APPROVE' ? C.pass : mix(C.purple, C.white, 0.3)
+        const press = baked && baked.fixtures.tower ? baked.fixtures.tower.press : s
+        if (e.decision === 'APPROVE') { cues.approved = now; ring(press.x, press.y, geo.districts.get('tower').lift + 0.25, C.pass, 1000) }
+      } else if (e.type === 'new-round') {
+        if (e.round > 1) s.pops.patch = now
+      } else if (e.type === 'coin') {
+        s.pops.coin = now
+      } else if (e.type === 'move') {
+        if (e.from === 'intake' && e.to === 'spec') {
+          // Accepted: the stamp lands. An issue that spans repos sheds a parcel for each other one.
+          ring(s.x, s.y, s.z, C.pass)
+          v.splitColors.slice(0, 3).forEach((color, i) => {
+            const [x0, y0] = [s.x, s.y]
+            effect({ ms: 1700, draw: (f) => {
+              const p = screen(x0 + 1.2 + f * (1.4 + i * 0.5), y0 - 0.6 - f * (1.6 - i * 0.7), s.z + Math.sin(f * Math.PI) * 0.8)
+              ctx.save(); ctx.globalAlpha = Math.min(1, 3 * (1 - f)); ctx.translate(p.x, p.y); ctx.scale(cam.zoom, cam.zoom)
+              ctx.beginPath(); A.rr(ctx, -5, -9, 10, 9, 2); ctx.fillStyle = color || C.muted; ctx.fill()
+              ctx.restore()
+            } })
+          })
+        }
+        const shelf = { x: s.x, y: s.y, z: s.z + 1 }
+        if (e.to === 'needs-info') letter(shelf, authorAt())
+        if (e.from === 'needs-info' && e.to === 'intake') letter(authorAt(), shelf)
+      }
     }
 
     // The world moved on: take the new targets, and queue what the events say
@@ -573,7 +962,7 @@
       for (const p of world.products) {
         let s = sprites.get(p.id)
         if (!s) {
-          s = { id: p.id, x: p.x, y: p.y, z: p.z, lift: p.z, extra: 0, scale: p.scale, alpha: events && !still ? 0 : 1, target: p, view: null, transit: null, jump: false, wait: false, leaving: false }
+          s = { id: p.id, x: p.x, y: p.y, z: p.z + (p.stand || 0), lift: p.z, extra: p.stand || 0, scale: p.scale, alpha: events && !still ? 0 : 1, target: p, view: null, transit: null, ceremony: null, carried: null, jump: false, wait: false, leaving: false, phase: (A.hash(p.id) % 1000) / 1000, pops: { patch: -Infinity, coin: -Infinity, seal: null } }
           sprites.set(p.id, s)
           addButton(s)
         }
@@ -583,20 +972,22 @@
         label(s)
       }
       for (const s of sprites.values()) {
-        if (!world.byId.has(s.id)) { s.leaving = true; s.transit = null; queue.drop(s.id) }
+        if (!world.byId.has(s.id)) { s.leaving = true; s.transit = null; s.ceremony = null; queue.drop(s.id) }
       }
       if (!events) return snap()
+      syncCrew(true)
       for (const e of events) {
         const s = sprites.get(e.job)
         if (!s || s.leaving) continue
-        if (e.type === 'arrive' && e.stage === 'intake' && !e.returning) {
-          // Off stage until its turn to come down the tube.
+        if (e.type === 'arrive' && e.stage === 'intake') {
+          // Off stage until its turn to come down the tube (or off the return truck).
           s.wait = true
           s.alpha = 0
-          queue.push({ job: e.job, to: 'intake', arrive: true }, now)
+          queue.push({ job: e.job, to: 'intake', arrive: true, returning: e.returning }, now)
         } else if (e.type === 'move') {
           queue.push({ job: e.job, from: e.from, to: e.to }, now)
         }
+        guard('a cue', () => cue(e, s, now))
       }
       schedule()
     }
@@ -610,17 +1001,22 @@
     document.addEventListener('visibilitychange', schedule)
     // Canvas text falls back until the bundled font is in: draw the scenery again when it is.
     if (document.fonts && document.fonts.load) {
-      Promise.all([document.fonts.load(`700 12px ${SANS}`), document.fonts.ready]).then(() => { sceneKey = null; schedule() }, () => {})
+      Promise.all([document.fonts.load('700 12px "Inter"'), document.fonts.ready]).then(() => { sceneKey = null; schedule() }, () => {})
     }
     fit()
 
     return {
       update, snap, select,
       // For the debug panel to come, and for checking the page by hand.
+      camera: () => ({ ...cam }),
       inspect: () => ({
-        zoom: cam.zoom,
+        zoom: cam.zoom, calm,
         queue: queue.size(),
-        sprites: [...sprites.values()].map((s) => ({ id: s.id, x: s.x, y: s.y, z: s.z, alpha: s.alpha, moving: s.transit !== null, target: { x: s.target.x, y: s.target.y }, station: s.target.station })),
+        sprites: [...sprites.values()].map((s) => ({ id: s.id, x: s.x, y: s.y, z: s.z, alpha: s.alpha, moving: s.transit !== null, ceremony: s.ceremony !== null, target: { x: s.target.x, y: s.target.y }, station: s.target.station })),
+        crew: [...actors.values()].map((a) => ({ key: a.key, role: a.m.role, state: a.state, x: a.x, y: a.y, alpha: a.alpha })),
+        people: [...people.keys()],
+        lights: Object.fromEntries(lights),
+        effects: effects.length, particles: particles.length,
       }),
     }
   }
