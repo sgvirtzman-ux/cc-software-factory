@@ -70,6 +70,11 @@
   h1 .wordmark { display: block; height: var(--wordmark-height); width: auto; }
   h1 .tagline { color: var(--muted); padding-left: 14px; border-left: 1px solid var(--line); letter-spacing: .01em; }
   .status { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  /* The way to Opal Works (world.html), the same jobs drawn as a world to watch. */
+  .aside { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .world-link { font-family: var(--mono); font-size: 12px; color: var(--active); text-decoration: none; }
+  .world-link:hover { text-decoration: underline; }
+  .world-link:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
   .status .dot {
     display: inline-block; width: 7px; height: 7px; border-radius: 50%;
     background: var(--pass); margin-right: 6px; vertical-align: 1px;
@@ -316,7 +321,10 @@
     </span>
     <span class="tagline">software factory</span>
   </h1>
-  <div class="status" id="status">connecting…</div>
+  <div class="aside">
+    <a class="world-link" href="world.html" title="Opal Works: the same jobs, drawn as a world to watch">World</a>
+    <div class="status" id="status">connecting…</div>
+  </div>
 </header>
 <div id="banner"></div>
 <main class="board" id="board"></main>
@@ -567,6 +575,7 @@ async function poll() {
   try {
     ;[jobs] = await Promise.all([loadJobs(), loadConfig()])
     await render()
+    if (hashPending) { hashPending = false; openFromHash() }
     if (openJobId) await refreshDrawer()
     status.className = 'status'
     status.innerHTML = `<span class="dot"></span>jobs/ · ${new Date().toLocaleTimeString()}`
@@ -704,7 +713,21 @@ async function openDrawer(id) {
 function closeDrawer() {
   openJobId = null
   document.body.classList.remove('open')
+  // Drop a #job=<id>, so a reload doesn't reopen the drawer and the same link works again.
+  if (location.hash.startsWith('#job=')) history.replaceState(null, '', location.pathname + location.search)
 }
+
+// dashboard.html#job=<id> opens that job's drawer: on load, once the jobs are
+// read, and when the hash changes. Opal Works' "Open in board" links this way.
+let hashPending = true
+function openFromHash() {
+  const m = location.hash.match(/^#job=(.+)$/)
+  if (!m) return
+  let id
+  try { id = decodeURIComponent(m[1]) } catch { return }
+  if (id !== openJobId && jobs.some((j) => j.id === id)) openDrawer(id)
+}
+window.addEventListener('hashchange', openFromHash)
 
 document.addEventListener('click', (e) => {
   if (e.target.closest('a')) return

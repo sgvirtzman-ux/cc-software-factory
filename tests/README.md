@@ -9,7 +9,8 @@ End-to-end suites for the factory's scripts. Each one runs the real
   merges the factory's branches.
 
 Standard library only; no network. Run them on macOS or Linux (`test_windows.py`
-simulates Windows; it can't run there).
+simulates Windows; it can't run there). One suite uses more when it's there:
+`test_world.py` runs the world page's logic under `node` if `node` is on PATH.
 
 ```bash
 python3 tests/run_all.py              # everything; GitHub regression against HEAD
@@ -25,9 +26,10 @@ python3 tests/test_workspace.py       # one suite, with each check printed
 | `test_workspace.py` | Workspace mode: several repos, intake's `REPO`, label override, `branch_format`, CRLF checks scripts; an issue that spans repos filed as one linked ticket per other repo, `WAITS: yes` queued at handoff (low/medium risk) or merge (high risk, `WAITS: merge`), heads-ups on feedback or reject after an early release, no re-splitting, filing failures as warnings |
 | `test_deliverables.py` | Jobs that deliver files (SQL, CSV) instead of or as well as code: the gate's file checks and digest, Jira attachments and GitHub inline blocks, re-delivery as `-v2`, files edited after review never handed over, `feedback --from-issue` (trusted commenters only), a closed ticket as `delivered`, and a `both` job whose PR is marked ready but never merged |
 | `test_reopen.py` | Reopened tickets: a finished job's ticket reopened by QA (Jira) or reopened (GitHub) gets a new linked job on its own branch, never twice for one reopen; a reopened ticket no job worked on gets a linked ticket to work from instead (reused, not filed twice, after a failure part way); trusted QA comments in `issue.md`, others named as left out; a reopen of a handed-off, squash-merged job; the merge that leaves a reopened ticket alone; rejects going back to `Reopened`; a reopen after a rejected job (but not a relabel, or the factory's own move back) |
-| `test_reviewers.py` | Reviewer routing: risk and surfaces pick the reviewers, files jobs always get `db`, advisory reviewers' CHANGES never send a job back or block approval (but the round waits for them), a reviewer taken off `advisory_reviewers` blocks again; every routed reviewer has a matching agent file, intake surface and dashboard entry |
+| `test_reviewers.py` | Reviewer routing: risk and surfaces pick the reviewers, files jobs always get `db`, advisory reviewers' CHANGES never send a job back or block approval (but the round waits for them), a reviewer taken off `advisory_reviewers` blocks again; every routed reviewer has a matching agent file, intake surface, dashboard entry and world-page entry |
 | `test_windows.py` | Python launcher, msvcrt locking, Git Bash vs WSL, all simulated |
 | `test_dashboard.py` | `factory/bin/dashboard`: localhost only, already running, port taken |
+| `test_world.py` | Opal Works (`factory/world.html`): served under its own title; no network, no ES modules, no markup built from job text; its stages, transitions, columns, chip labels, repo colors and reviewers agree with `factory/bin/job`, `config.json` and the board. With `node` on PATH, its data, world-state and motion layers also run with no browser: each job once at its stage's district, unknown stages, done aging, repo colors, events from diffing polls, a server that goes away, the transit queue, the demo's clean path. Without `node` those checks are skipped and the suite says so |
 | `test_github.py` | Regression: the GitHub Issues + PRs setup behaves exactly as at a git ref (default `HEAD`) |
 
 Before committing a change to `factory/`, run `python3 tests/run_all.py`: every

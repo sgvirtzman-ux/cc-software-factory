@@ -139,6 +139,8 @@ factory/
   lib/shell.py                which bash runs the checks (Git Bash on Windows, never WSL)
   lib/deliverables.py         files a job hands over instead of code: SQL scripts, data
   dashboard.html              Opal, the board
+  world.html                  Opal Works, the same jobs as an island (early; read-only)
+  world/                      its scripts: data, world state, drawing, and the demo
   assets/                     Opal's mark and wordmark (SVG), favicon and bundled Inter font
 tools/safe-sqlcmd/            read-only SQL Server query helper that never prints credentials
 docs/assets/                  Opal logo lockups for this README (light and dark themes)
@@ -290,6 +292,11 @@ straight from disk, the page can't read the jobs and says so. Each job is a card
 and PR, a row of gate and review chips per round, its risk, cost and
 time. Click a card to read every file the job wrote; each one opens with a
 short summary of what happened in that step.
+
+The board's **World** link opens Opal Works (`world.html`), a second,
+read-only view of the same jobs as products moving around an island, one
+district per stage. It's early: plain blocks for now. Add `?demo=1` to watch a
+scripted demo instead of your jobs.
 
 Finished jobs don't pile up in Done forever. `done_compact_days` in
 `config.json` (default 3) shrinks a card to its top row, title and links that

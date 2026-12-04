@@ -126,6 +126,15 @@ factory/lib/workspace.py
 factory/lib/shell.py
 factory/lib/deliverables.py
 factory/dashboard.html
+factory/world.html
+factory/world/tables.js
+factory/world/data.js
+factory/world/state.js
+factory/world/motion.js
+factory/world/demo.js
+factory/world/render.js
+factory/world/hud.js
+factory/world/main.js
 factory/assets/favicon.ico
 factory/assets/opal-mark.svg
 factory/assets/opal-wordmark.svg
@@ -665,10 +674,11 @@ be clean. Stay on the current branch, and never touch `factory/jobs/` or
 
 **1. Replace** the files step 1 copies unchanged with the reference's
 current version: `.claude/skills/factory/SKILL.md`, everything in
-`factory/bin/` and `factory/lib/`, `factory/dashboard.html` and
-`factory/assets/`. Add any file in step 1's list that's missing here, and
-delete any file in `factory/bin/`, `factory/lib/` or `factory/assets/` that
-isn't in the list anymore. Run step 1's `chmod +x` line again.
+`factory/bin/` and `factory/lib/`, `factory/dashboard.html`,
+`factory/world.html`, `factory/world/` and `factory/assets/`. Add any file in
+step 1's list that's missing here, and delete any file in `factory/bin/`,
+`factory/lib/`, `factory/world/` or `factory/assets/` that isn't in the list
+anymore. Run step 1's `chmod +x` line again.
 
 **2. Merge** the files step 2 tailors. Show the user each merge.
 
