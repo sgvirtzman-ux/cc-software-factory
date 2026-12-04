@@ -8,7 +8,7 @@ Audience: the agent that builds it. Read it top to bottom once, then use §13 (a
 The board (`factory/dashboard.html`) is for running the factory. **Opal Works is for watching it.** It is a second page,
 served by the same `factory/bin/dashboard` server, that draws the factory as one connected isometric world floating in the
 dark: a floating cutaway island where every job is a product riding an assembly line through the districts of the
-pipeline, and every agent is a little worker who shows up when their stage begins and leaves when their file is written.
+pipeline, and every agent is a little robot worker who shows up when their stage begins and leaves when their file is written.
 Nothing in it is decoration pretending to be data. When a job moves, a product moves. When a human is needed, the alarm
 goes off.
 
@@ -32,7 +32,7 @@ Non-goals (v1)
 
 - Starting, stopping, approving, rejecting or giving feedback on jobs. Read-only. (The HUD links to the board for that.)
 - Showing the backlog of unstarted issues. The factory has no file for them; see §7.4.
-- Historical replay or a timeline scrubber. The factory keeps no event log; see D5.
+- Historical replay or a timeline scrubber. The factory keeps no event log; an optional one is tracked in its own follow-up issue (see D5).
 - Changing how the factory runs, what it writes, or `factory/config.json`.
 - Phones. It must not break at narrow widths, but it is designed for a desktop browser and a TV.
 
@@ -114,18 +114,25 @@ building. Machines are made of a handful of primitives. Scale: a worker is about
 
 ### 3.4 Characters
 
-Kurtzgesagt-style: faceless, flat, tall hair shapes in indigo/charcoal, simple clothes in palette tints, small hands and feet.
-Skin tones are the one place outside the palette: use a warm range (suggested `#f2c3a0 #d99a6c #b0713f #7a4a2a #4f3020`)
-so the crew is diverse. Build characters from a small kit (3 body shapes, 6 hair shapes, 8 outfits, a prop slot) so a
-character is a **seeded recipe**. The same agent role always looks like the same character (a role plus a job number is the
-seed), and recognizably wears its role's prop.
+**The cast is robots and people, and the split carries meaning.** Agents are **robots**: every worker that does a stage's
+job (intake, spec-writer, builder, reviewers, approver) is a robot. **People** are the humans at the edges of the factory:
+the operator, the issue's author at their window (needs-info), the courier at the hand-off pad, the QA truck driver
+(reopens). So "a person appears" always means "a human is involved", which reinforces the alarm: when a person walks onto
+the floor, a human is needed or acting. Never put a person at a bench doing a stage's work.
 
-Model tier is shown by a small **insignia** on the chest, not by color: Fable three stars, Opus two, Sonnet one, Haiku a dot.
-(Read the model from `job.agents.reviewers[r]` and from `config.json` `routing`; the intake, spec-writer, builder and approver
-tiers are fixed: Fable, Opus, Opus, Opus.)
+Both are Kurtzgesagt-style: flat, faceless, no outlines, small hands and feet, generous proportions.
 
-Open decision D2 asks whether the workers should be people or something else (robots, blob creatures). The default here is
-people.
+- **Robots**: rounded capsule bodies with a visor strip instead of a face, a small antenna or ear-lamp, two or four limbs, and
+  a body tint from the palette. The visor shows a tiny state glyph (a dot while working, a check or wrench on a verdict, a
+  zzz when off duty). Build from a small kit (4 body shapes, 6 head/antenna shapes, 8 tints, a prop slot) so a robot is a
+  **seeded recipe**: the same role always looks like the same robot (the seed is the role plus the job number) and wears its
+  role's prop.
+- **People**: tall hair shapes in indigo or charcoal, simple clothes in palette tints. Skin tone is the one place outside the
+  palette: use a warm range (suggested `#f2c3a0 #d99a6c #b0713f #7a4a2a #4f3020`) so the cast is diverse.
+
+Model tier is shown by a small **insignia** on a robot's chest, not by color: Fable three stars, Opus two, Sonnet one, Haiku a
+dot. (Read the model from `job.agents.reviewers[r]` and from `config.json` `routing`; the intake, spec-writer, builder and
+approver tiers are fixed: Fable, Opus, Opus, Opus.) People wear no insignia.
 
 ### 3.5 Typography and HUD style
 
@@ -176,7 +183,7 @@ add overflow bays dynamically rather than hiding a job.
 | `review` | **Lens Ring** (one ring per bay) | blue-purple | A turntable at the centre with up to six lens stations around it (§6.2). Unrouted stations are covered with dust sheets. | The routed reviewers walk in, take their stations, and beam their lens at the product. Stamps land as files land. | Dust sheets over everything, the turntable still. |
 | `approve` | **Control Tower** | purple to magenta | A tall tower with a big stamp press and a signal lamp stack. | Approver (Opus) reads, hovers the stamp. APPROVE: stamp comes down, green. ESCALATE: the lamp stack goes magenta. | Tower dark but for a small pilot lamp. |
 | `merging` | **Main Line / Loading Dock** | blue | The long belt from the tower to the harbor, a crane, cargo boats. | The product rides the belt; the crane loads it onto a boat. | Water still, a boat moored. |
-| `needs-human` | **Alarm Bay** | magenta | A hazard-striped pad, a beacon tower, a rescue-cart rail, a big wall panel showing the job's number. An operator's desk with a lit lamp (the human). | See §8: the alarm. | Pad clean, beacon dark. |
+| `needs-human` | **Alarm Bay** | magenta | A hazard-striped pad, a beacon tower, a rescue-cart rail, a big wall panel showing the job's number. An operator's desk with a lit lamp (the person). | See §8: the alarm. | Pad clean, beacon dark. |
 | `handoff` | **Hand-off Pad** | cyan to amber | A calm pickup platform with a beacon and a sealed crate. A courier cart waits. This is **not** an alarm. | A gentle amber/cyan beacon pulses; a "ready for pickup" tag hangs on the crate. | n/a |
 | `merged` | **Harbor and Done Shelf** | purple | The product sails off or is shelved in a glass display case, a small gem on a plinth. | See §8.5. | Shelf shows past products. |
 | `delivered` | (Done Shelf, files lane) | purple | A canister is dropped down a tube to a tower marked "ticket". | Same as merged, different transport. | |
@@ -235,7 +242,7 @@ desaturated.
 | reviewer-silent-failures | Sonnet | stethoscope; finger to lips ("shh") | Listens at the product for a faint hidden tick. |
 | reviewer-db | Opus | clipboard, tiny forklift | Weighs the canister, checks the seals. |
 | approver | Opus | the big stamp | Reads in the tower window, then lowers the stamp. |
-| the operator (the human) | n/a | wrench, radio | Not an agent. Appears only for escalation (§8.3). |
+| the operator (a person) | n/a | wrench, radio | Not an agent, and not a robot. Appears only around escalation and hand-off (§8.3). |
 
 ### 6.2 Reviewers and the Lens Ring
 
@@ -377,7 +384,7 @@ Choreography, for a live transition into `needs-human` (whichever cause):
 
 Resolution, when the stage leaves `needs-human`:
 
-- Back to `build` (feedback given): the operator avatar walks in with a wrench and a clipboard, taps the product, the hazard
+- Back to `build` (feedback given): the operator (a person) walks in with a wrench and a clipboard, taps the product, the hazard
   light flicks off, a thumbs-up, and the product returns to the Forge Floor on the rescue cart. The island's ambient shade
   fades back over 3 s.
 - To `rejected`: the operator stamps it, the cart tips it down the scrap chute.
@@ -387,11 +394,13 @@ Resolution, when the stage leaves `needs-human`:
 On first page load with a job already escalated, skip steps 1 to 3: show the settled alarm directly (step 4) and play the
 siren for **no more than 2 s** at most, only if sound is enabled and the user has interacted.
 
-### 8.3 The operator
+### 8.3 The people
 
-A single recurring character who stands for the human running the factory. It is the only character allowed to look back at the
-viewer (turn toward the camera) and wave. It shows up at: escalation resolution (above), and the hand-off pad, when a human is
-about to merge. Never drawn as a specific person.
+A small recurring set of people stands for the humans around the factory: the **operator** (whoever runs it), the **author**
+(at a window above the Receiving Dock), the **courier** (hand-off pad) and the **QA driver** (return truck). They are the
+only characters allowed to look back at the viewer and wave. The operator shows up at escalation resolution (above) and at
+the hand-off pad when a human is about to merge; the author when `needs-info` posts a question or an answer arrives; the
+courier at `handoff`; the QA driver when a reopened job arrives. Never drawn as a specific real person.
 
 ### 8.4 Gate failure and rework
 
@@ -664,17 +673,18 @@ island (the "tracker" is a generic tube; the Opal gem is the only logo, and it a
 
 ## 17. Open decisions
 
-Each has a recommended default so the builder is never blocked. Change the default by answering the question.
+Answered 2026-12-04: D1, D3, D4, D6, D7, D8 and D10 take their default; D2 and D5 are decided as shown; D9 is deferred. A
+default stands until someone changes it, so the builder is never blocked.
 
 | # | Question | Default |
 |---|---|---|
 | D1 | Name: **Opal Works**? | Opal Works |
-| D2 | Characters: people (diverse, faceless, Kurtzgesagt style), or robots, or blob creatures? | People |
+| D2 | Characters | **Decided: people and robots.** Agents are robots; humans at the edges (operator, author, courier, QA) are people (§3.4). |
 | D3 | Should the page link back and forth with the board (a link on each, plus `#job=<id>` deep links)? | Yes (§9.5) |
 | D4 | `handoff` (ready for a human to open a PR or run files): its own calm pad, or in the Alarm Bay? | Own calm pad |
-| D5 | Add a tiny append-only event log written by `factory/bin/job advance` so the world can replay history and start with a backstory? This changes the factory's spine. | No (client-side diff only) |
+| D5 | Add an append-only event log written by `factory/bin/job advance` so the world can replay history and start with a backstory? | **Decided: out of scope here.** Tracked in a separate follow-up issue. v1 is client-side diff only. |
 | D6 | Sound: build the WebAudio sounds, or ship silent? | Build, off by default |
 | D7 | Should products visibly differ by `risk` and `surfaces`, or only by deliverable kind? | Differ (§5.2) |
 | D8 | Include the Tour auto-director and kiosk mode in v1? | Yes (§9.3, §9.6) |
-| D9 | Is a heavier vendored renderer (for example PixiJS, committed with its license) acceptable if Canvas 2D proves too slow? | No unless a measured frame budget fails |
+| D9 | Is a heavier vendored renderer (for example PixiJS, committed with its license) acceptable if Canvas 2D proves too slow? | **Deferred.** Start on Canvas 2D; if the frame budget fails, stop and ask rather than vendor anything. |
 | D10 | Show the siren's cause in words on the HUD (for example "review rounds exhausted"), or only as a visual accident? | Both |
