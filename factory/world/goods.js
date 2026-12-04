@@ -13,6 +13,8 @@
      reopened    a RETURN sticker
      split       a small parcel per other repo, in that repo's color
      cost        a faint coin counter above it
+     escalated   a placard with the cause's shape: a padlock (or a key), a
+                 bolt, a cog, a fork, a burst
 
    Verdicts are seals: a check for PASS, a wrench for CHANGES, an X for a failed
    gate; a reviewer on trial gets an outline, not a fill. Never color alone.
@@ -251,7 +253,7 @@
 
   // ---- The product: base, item, and what is tied to it --------------------------
 
-  // o: { view, facets, raw, t, phase, calm, selected, pulse, patchPop, carried }
+  // o: { view, facets, raw, t, phase, calm, selected, pulse, patchPop, carried, blink }
   function body(g, o) {
     const view = o.view
     const kind = base(view)
@@ -280,6 +282,18 @@
       g.strokeStyle = C.muted; g.lineWidth = 1.3; g.lineCap = 'round'
       g.beginPath(); g.moveTo(19, -TOP[kind] + 1); g.lineTo(19, -TOP[kind] - 44); g.stroke()
       fill(g, [[19.6, -TOP[kind] - 44], [33, -TOP[kind] - 39.5], [19.6, -TOP[kind] - 35]], view.repoColor)
+    }
+    if (view.stage === 'needs-human') {
+      // Why it is waiting for a person, as a shape on a placard: it stays for as long as the job does.
+      const cause = OW.alarm.cause(view.cause ? view.cause.kind : 'unknown')
+      const key = Boolean(view.cause && view.cause.keyNeeded)
+      g.strokeStyle = C.muted; g.lineWidth = 1.4; g.lineCap = 'round'
+      g.beginPath(); g.moveTo(-23, -TOP[kind] + 2); g.lineTo(-23, -TOP[kind] - 30); g.stroke()
+      g.save(); g.translate(-23, -TOP[kind] - 37)
+      g.beginPath(); rr(g, -9.5, -9, 19, 18, 5); g.fillStyle = C.magenta; g.fill()
+      g.globalAlpha *= key ? 0.45 + 0.55 * (o.blink === undefined ? 1 : o.blink) : 1
+      icon(g, key ? 'key' : cause.icon, 14, C.charcoal)
+      g.restore()
     }
     if (kind === 'pallet') pallet(g, view)
     else if (kind === 'crate') crate(g, view)

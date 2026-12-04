@@ -10,7 +10,13 @@ lands once, at its stage's district; unknown stages, done aging and repo colors
 behave as on the board; events come from diffing one poll against the last; the
 crew, the lens stations, the people and a product's facets follow from the jobs
 alone; the demo walks each scenario. Without node those checks are skipped, and
-say so."""
+say so.
+
+The alarm (a job that needs a human) is held to its limits here, from the plain
+numbers in tables.js: the accident, the siren and the rescue start in that
+order and are over inside ten seconds; the settled beacon pulses once a second
+at most; nothing flashes more than three times a second; no full-screen light
+changes by more than a tenth in a frame; the hand-off never uses it."""
 import ast, json, os, re, shutil, socket, subprocess, sys, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from support import BASE_ENV, REPO, Checks
@@ -170,15 +176,69 @@ cases = {
     "an issue split across repos": lambda sc, j, st, w: j.get("splits", 0) >= 1,
     "a stage the page doesn't know": lambda sc, j, st, w: any(x.get("unknown") and x["stage"] not in every for x in st),
     "an escalation to a person": lambda sc, j, st, w: any(x.get("decision") == "ESCALATE" and after(st, i) == "needs-human" for i, x in enumerate(st)),
+    "the builder blocked, with a key needed": lambda sc, j, st, w: any(x.get("blocked") and after(st, i) == "needs-human" and st[i + 1].get("cause") == "builder-blocked" for i, x in enumerate(st)),
+    "the gate failed on the last round": lambda sc, j, st, w: any(x.get("cause") == "gate-failed" and st[i - 1].get("gate") == "FAIL" and w[:i].count("gate") == demo_cfg["max_rounds"] for i, x in enumerate(st)),
+    "review rounds exhausted": lambda sc, j, st, w: any(x.get("cause") == "rounds-exhausted" and set(st[i - 1].get("verdicts", {})) - advisory and w[:i].count("review") == demo_cfg["max_rounds"] for i, x in enumerate(st)),
+    "the approver escalated": lambda sc, j, st, w: any(x.get("cause") == "approver" and st[i - 1].get("decision") == "ESCALATE" for i, x in enumerate(st)),
+    "the merge failed": lambda sc, j, st, w: any(x.get("cause") == "merge-failed" and w[i - 1] == "merging" for i, x in enumerate(st)),
+    "an escalation resolved by feedback": lambda sc, j, st, w: any(a == "needs-human" and b == "build" for a, b in zip(w, w[1:])),
+    "an escalation resolved by a reject": lambda sc, j, st, w: w[-2:] == ["needs-human", "rejected"],
+    "an escalation resolved by a person's merge": lambda sc, j, st, w: w[-2:] == ["needs-human", "merged"],
+    "git mode: a code job handed off, then merged by a person": lambda sc, j, st, w: j.get("git") is True and j.get("deliverable", "code") == "code" and w[-3:] == ["merging", "handoff", "merged"],
 }
 missing = [name for name, pred in cases.items() if not has(pred)]
 check("the demo has a scenario for every case the world draws", not missing, missing)
+causes_named = {st["cause"] for sc in scenarios for st in sc["steps"] if st["stage"] == "needs-human"}
+check("every needs-human step in the demo names its cause, and the five are all there",
+      all(st.get("cause") for sc in scenarios for st in sc["steps"] if st["stage"] == "needs-human") and causes_named == {c["kind"] for c in tables["alarm"]["causes"]} - {"unknown"}, causes_named)
+check("the debug panel can force a job to any stage, for any cause, cut the power and hold the clock",
+      all(x in sources["world/debug.js"] for x in ("demo.force(", "app.power(", "demo.pause(", "demo.step(", "T.alarm.causes", "T.stages")) and "OW.debug.create" in sources["world/main.js"])
 check("the demo runs as a workspace of three repos", len(demo_cfg["repos"]) == 3)
 check("every scenario says what it shows, under a name of its own",
       all(sc.get("what") and sc.get("titles") for sc in scenarios) and len({sc["name"] for sc in scenarios}) == len(scenarios))
 check("demo jobs are plainly synthetic", all(t.startswith("Demo: ") for sc in scenarios for t in sc["titles"]))
 check("the demo is tagged on the page", 'id="demo-tag"' in page and "createSource" in sources["world/main.js"])
 check("nothing flashes more than three times a second", 0 < tables["timing"]["flashHz"] <= 3, tables["timing"]["flashHz"])
+
+# ---- The alarm: its timing, from the plain numbers (the page's alarm.js only reads these) ----
+al, pw = tables["alarm"], tables["power"]
+total = max(al["accidentMs"], al["sirenDelayMs"] + al["sirenMs"], al["rescueDelayMs"] + al["rescueMaxMs"])
+check("an escalation plays the accident, then the siren, then the rescue",
+      0 < al["sirenDelayMs"] <= al["rescueDelayMs"] and al["accidentMs"] <= al["rescueDelayMs"] and al["rescueMinMs"] <= al["rescueMaxMs"], al)
+check("all three are over inside ten seconds", total <= 10000, total)
+check("the product is on its way within two seconds of the poll that saw it", al["rescueDelayMs"] <= 2000 and al["operatorMs"] <= 2000)
+check("the siren has its full effect for about six seconds, and eases in and out",
+      5000 <= al["sirenMs"] <= 7000 and al["sirenRampMs"] >= 500 and al["sirenFadeMs"] >= 500 and al["sirenRampMs"] + al["sirenFadeMs"] < al["sirenMs"])
+check("the settled alarm pulses once a second at most, one pulse per waiting job",
+      al["settledPulseMs"] >= 1000 and al["settledGapMs"] >= al["settledPulseMs"] and al["maxPulses"] >= 3, al["settledPulseMs"])
+check("the island is calm again within five seconds of the last escalation leaving", al["calmMs"] <= 5000 and al["calmMs"] >= 1000)
+blinks = {"the siren's lamps": al["sirenBeaconHz"], "the settled beacon": 1000 / al["settledPulseMs"], "the cone of light": 1000 / al["coneRevMs"],
+          "the key sign": al["keyBlinkHz"], "the gate's X and the short circuit": tables["timing"]["flashHz"]}
+check("nothing in the alarm flashes more than three times a second", all(0 < hz <= 3 for hz in blinks.values()), blinks)
+check("the cone of light turns slowly: no more than once in three seconds", al["coneRevMs"] >= 3000 and al["coneWidth"] < 1.6)
+frame = 1000 / 30  # the slowest frame the page is allowed
+steps = {"the shift toward magenta, coming up": al["ambientShift"] * frame / al["ambientRampMs"], "and draining away": al["ambientShift"] * frame / al["calmMs"],
+         "the power going out": pw["veil"] * frame / pw["fadeMs"], "and coming back": pw["veil"] * frame / pw["riseMs"]}
+check("no full-screen light changes by more than a tenth in one frame", al["slowestFrameMs"] >= frame and all(0 < v <= 0.10 for v in steps.values()), steps)
+check("the island shifts toward magenta by a quarter, no more", al["ambientShift"] == 0.25)
+check("the shake is at most 8 px and gone in 0.4 s", 0 < al["shakePx"] <= 8 and 0 < al["shakeMs"] <= 400)
+check("a power outage leaves the lights at 15% and brings them back in about 1.5 s", pw["floor"] == 0.15 and 1000 <= pw["recoverMs"] <= 2000 and pw["riseMs"] < pw["recoverMs"])
+kinds = [c["kind"] for c in al["causes"]]
+data_kinds = set(re.findall(r"'([a-z-]+)': '", re.search(r"const CAUSES = \{(.*?)\n  \}", sources["world/data.js"], re.S).group(1))) | {"approver"}
+check("an accident for each cause the data layer can tell apart, and one for a cause it can't",
+      set(kinds) == data_kinds | {"unknown"} and len(kinds) == len(set(kinds)), (kinds, sorted(data_kinds)))
+check("the five causes have five different accidents, signs and shapes; the unreadable one a sixth",
+      all(len({c[k] for c in al["causes"]}) == 6 for k in ("accident", "icon", "sign")), al["causes"])
+accidents = set(re.findall(r"(?m)^    (\w+)\(pen, site", re.search(r"const ACCIDENTS = \{(.*?)\n  \}\n", sources["world/props.js"], re.S).group(1)))
+icons = set(re.findall(r"(?m)^    (\w+)\(g, s\)", sources["world/art.js"]))
+check("each accident is drawn, and each cause's shape is an icon", {c["accident"] for c in al["causes"]} <= accidents and {c["icon"] for c in al["causes"]} <= icons,
+      ({c["accident"] for c in al["causes"]} - accidents, {c["icon"] for c in al["causes"]} - icons))
+alarm_code = stripped["world/render.js"] + stripped["world/props.js"]
+check("the hand-off pad has no siren lamp, and its beacon is never magenta",
+      "'handoff'" not in re.search(r"function sirenSpot\(.*?\n  \}", sources["world/scene.js"], re.S).group(0).replace("Hand-off", "")
+      and re.search(r"if \(F\.handoff\) \{.*?mix\(C\.amber, C\.cyan", stripped["world/render.js"], re.S) is not None)
+check("the siren is one cone and a wash, never a strobe: nothing fills the screen with magenta",
+      not re.search(r"fillStyle = (alpha\()?C\.magenta[^\n]*\n\s*ctx\.fillRect\(0, 0, size\.w", alarm_code))
 
 # ---- The board and the world link to each other ------------------------------
 
@@ -194,7 +254,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm')
 const dir = process.argv[2]
 const quiet = []
 console.warn = (...a) => quiet.push(a.join(' '))
-for (const f of ['tables', 'data', 'state', 'motion', 'demo', 'art', 'goods', 'cast']) vm.runInThisContext(fs.readFileSync(path.join(dir, f + '.js'), 'utf8'), { filename: f + '.js' })
+for (const f of ['tables', 'data', 'state', 'motion', 'alarm', 'demo', 'art', 'goods', 'cast']) vm.runInThisContext(fs.readFileSync(path.join(dir, f + '.js'), 'utf8'), { filename: f + '.js' })
 const OW = globalThis.OpalWorks, T = OW.tables
 const check = (name, cond, detail) => console.log((cond ? 'PASS ' : 'FAIL ') + name + (!cond && detail !== undefined ? '  [' + JSON.stringify(detail) + ']' : ''))
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -375,6 +435,10 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
   q.push({ job: 'c', from: 'gate', to: 'review' }, 300)
   q.finish('a'); t = q.tick(400)
   check('an escalation jumps the queue', same(t.started.map((x) => x.job), ['e']), t.started)
+  const q2 = M.createQueue()
+  for (const id of ['a', 'b', 'c']) q2.push({ job: id, from: 'build', to: 'gate' }, 0)
+  q2.tick(1); q2.push({ job: 'e', from: 'review', to: 'needs-human' }, 2); t = q2.tick(3)
+  check('and does not wait for a free place: the rescue plays whatever else is going on', same(t.started.map((x) => x.job), ['e']) && same(q2.size(), { waiting: 1, active: 3 }), [t.started, q2.size()])
   q.finish('b'); t = q.tick(500)
   check('a job has one waiting move; a newer one moves its destination', same(t.started.map((x) => [x.job, x.from, x.to]), [['c', 'build', 'review']]), t.started)
   q.finish('e'); q.finish('c'); t = q.tick(10200)
@@ -442,15 +506,80 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
   io = folder({ 'config.json': JSON.stringify({ repos: { api: {}, web: { color: '#123456' } } }) })
   put(io, '001-p', 'needs-info'); put(io, '002-p', 'needs-human', { round: 1 }); put(io, '003-p', 'handoff', { round: 1 }); put(io, '004-p', 'intake', { reopened: { at: ago(1) } }); put(io, '005-p', 'build', { round: 1, reopened: { at: ago(1) } })
   r = await io.store.poll(); world = OW.state.place(r.snapshot, null)
-  check('the author, the operator, the courier and the QA driver each stand for a human who is involved',
-    same(world.people.map((x) => [x.who, x.jobs]).sort(), [['author', ['001-p']], ['courier', ['003-p']], ['driver', ['004-p']], ['operator', ['002-p']]]), world.people)
+  check('the author, the courier and the QA driver each stand for a human who is involved',
+    same(world.people.map((x) => [x.who, x.jobs]).sort(), [['author', ['001-p']], ['courier', ['003-p']], ['driver', ['004-p']]]), world.people)
+  check('a job in the Alarm Bay waits for a person who has not come yet: the operator walks in when it is resolved',
+    !world.people.some((x) => x.who === 'operator') && same(world.alarm.waiting, ['002-p']) && !world.alarm.calm, world.alarm)
   check('one dock in the harbor per repo, in the repo\'s color', same(world.docks.map((d) => [d.repo, d.color]), [['api', T.repoColors[0]], ['web', '#123456']])
     && same(OW.state.place((await folder({ 'config.json': '{}', 'jobs/x': '' }).store.poll()).snapshot, null).docks.map((d) => d.repo), [null]), world.docks)
+
+  // ---- The alarm: who waits, why, and what the lights do ---------------------------
+  const AL = OW.alarm, A = T.alarm
+  io = folder({ 'config.json': '{}' })
+  const whys = { '001-w': 'The builder is blocked:\n\nNo key.', '002-w': 'The gate failed in round 3, the last allowed round.', '003-w': 'Review rounds exhausted. Outstanding', '004-w': 'The merge failed:\n\nboom', '006-w': 'Who knows.' }
+  for (const [id, text] of Object.entries(whys)) { put(io, id, 'needs-human', { round: 3 }); io.files['jobs/' + id + '/decision.md'] = 'ESCALATE\n\n## Why\n' + text + '\n' }
+  put(io, '005-w', 'needs-human', { round: 1 }); io.files['jobs/005-w/decision.md'] = 'ESCALATE\n\n## Why\nRisky.\n\n## For the human\nLook.\n'
+  put(io, '007-w', 'needs-human', { round: 1 }); put(io, '008-w', 'handoff', { round: 1 }); put(io, '009-w', 'build', { round: 1 })
+  r = await io.store.poll(); world = OW.state.place(r.snapshot, null)
+  check('every escalated job has a pad slot of its own', same(world.alarm.waiting.length, 7) && new Set(world.alarm.waiting.map((id) => world.byId.get(id).x + ',' + world.byId.get(id).y)).size === 7 && world.alarm.waiting.every((id) => world.byId.get(id).district === 'alarm'))
+  check('each waits for its own cause; one nobody can read is unknown, without error',
+    same(world.alarm.causes, { '001-w': 'builder-blocked', '002-w': 'gate-failed', '003-w': 'rounds-exhausted', '004-w': 'merge-failed', '005-w': 'approver', '006-w': 'unknown', '007-w': 'unknown' }), world.alarm.causes)
+  check('the five causes show five different accidents; unknown falls back to the plain stall',
+    new Set(['builder-blocked', 'gate-failed', 'rounds-exhausted', 'approver', 'merge-failed'].map((k) => AL.cause(k).accident)).size === 5
+    && AL.cause('unknown').accident === 'stall' && AL.cause('something-new') === AL.cause('unknown') && AL.cause(undefined).icon === 'bang')
+  check('handoff never uses the alarm', !world.alarm.waiting.includes('008-w') && world.byId.get('008-w').district === 'handoff')
+  for (const id of Object.keys(whys).concat(['005-w', '007-w'])) delete io.files['jobs/' + id + '/job.json']
+  r = await io.store.poll(); world = OW.state.place(r.snapshot, world)
+  check('with no job in needs-human the alarm is calm', world.alarm.calm && world.alarm.waiting.length === 0 && !world.districts.find((d) => d.id === 'alarm').lit)
+  check('one live escalation lasts under ten seconds', AL.totalMs <= 10000 && AL.totalMs === Math.max(A.sirenDelayMs + A.sirenMs, A.rescueDelayMs + A.rescueMaxMs), AL.totalMs)
+  check('accident, then siren, then rescue, then settled', same([0, A.sirenDelayMs - 1, A.sirenDelayMs, A.rescueDelayMs, AL.totalMs - 1, AL.totalMs, -5].map(AL.phase),
+    ['accident', 'accident', A.sirenDelayMs < A.rescueDelayMs ? 'siren' : 'rescue', 'rescue', 'rescue', 'settled', 'settled']))
+  const sirens = []; for (let ms = -100; ms <= AL.totalMs + 100; ms += 10) sirens.push(AL.siren(ms))
+  const jump = Math.max(...sirens.slice(1).map((v, i) => Math.abs(v - sirens[i])))
+  check('the siren is silent during the accident, rises, holds its full effect and falls to nothing: no step in it',
+    AL.siren(0) === 0 && AL.siren(A.sirenDelayMs) === 0 && AL.siren(A.sirenDelayMs + A.sirenMs / 2) === 1 && AL.siren(AL.totalMs + 1) === 0 && jump < 0.03 && sirens.every((v) => v >= 0 && v <= 1), jump)
+  // The island's shift toward magenta, stepped a frame at a time at 30 fps, through a whole siren and the calm after.
+  let level = 0, worst = 0, top = 0, calmAt = null
+  for (let ms = 0; ms <= AL.totalMs + 6000; ms += 34) {
+    const next = AL.ambient(level, AL.siren(ms), 34)
+    worst = Math.max(worst, Math.abs(next - level)); top = Math.max(top, next); level = next
+    if (ms > A.sirenDelayMs + A.sirenMs && level === 0 && calmAt === null) calmAt = ms - (A.sirenDelayMs + A.sirenMs)
+  }
+  check('the ambient light shifts by a quarter at most, never by more than a tenth in a frame', Math.abs(top - 0.25) < 1e-9 && worst <= 0.10 && AL.worstFrameStep() <= 0.10, [top, worst, AL.worstFrameStep()])
+  check('and the island is fully calm within five seconds of the siren ending', calmAt !== null && calmAt <= 5000, calmAt)
+  const flashes = (fn, ms) => { let n = 0, was = fn(0) > 0.5; for (let t = 1; t <= ms; t++) { const on = fn(t) > 0.5; if (on && !was) n++; was = on } return n / (ms / 1000) }
+  check('the settled beacon: one slow pulse per waiting job, in a row, then a pause; never more than one a second',
+    [1, 2, 3, 9].every((n) => flashes((t) => AL.settledBeacon(t, n), 60000) <= 1) && AL.settledBeacon(123, 0) === 0
+    && Math.round(flashes((t) => AL.settledBeacon(t, 3), 3 * A.settledPulseMs + A.settledGapMs) * (3 * A.settledPulseMs + A.settledGapMs) / 1000) === 3
+    && AL.settledBeacon(A.maxPulses * A.settledPulseMs + 10, 99) === 0, [flashes((t) => AL.settledBeacon(t, 1), 60000), flashes((t) => AL.settledBeacon(t, 3), 60000)])
+  check('nothing the alarm draws flashes more than three times a second', Object.values(AL.flashRates()).every((hz) => hz > 0 && hz <= 3) && flashes(AL.sirenBeacon, 10000) <= 3, AL.flashRates())
+  const shakes = [0, 50, 100, 200, 399].map((ms) => Math.hypot(AL.shake(ms).x, AL.shake(ms).y))
+  check('the shake is at most 8 px and gone in 0.4 s', shakes.every((d) => d <= 8) && shakes[1] > 0 && same(AL.shake(400), { x: 0, y: 0 }) && same(AL.shake(-1), { x: 0, y: 0 }), shakes)
+  check('the cone of light turns once every few seconds', AL.cone(0) === 0 && Math.abs(AL.cone(A.coneRevMs / 2) - Math.PI) < 1e-9 && AL.cone(A.coneRevMs) === 0)
+
+  // The power: out when the factory can't be read, back district by district, left to right.
+  const P = T.power
+  const outage = (rank) => { let v = 1; const seen = []; for (let ms = 0; ms <= 3000; ms += 34) { v = AL.power(v, false, ms, rank, 34); seen.push(v) } return seen }
+  const down = outage(0.5)
+  check('an outage fades the lights to 15%, gently', Math.abs(down[down.length - 1] - 0.15) < 1e-9 && down.findIndex((v) => v <= 0.15 + 1e-9) * 34 >= 1000 && down.every((v, i) => i === 0 || down[i - 1] - v <= 0.10))
+  const back = (rank) => { let v = P.floor; for (let ms = 0; ms <= 4000; ms += 34) { v = AL.power(v, true, ms, rank, 34); if (v >= 1) return ms } return null }
+  check('the lights come back left to right, all of them in about 1.5 seconds', back(0) < back(0.5) && back(0.5) < back(1) && back(1) >= 1200 && back(1) <= 1800 && back(0) <= 700, [back(0), back(0.5), back(1)])
+
+  // The Tour camera: one thing at a time, and an escalation always takes it.
+  const move = (job, to) => ({ type: 'move', job, from: 'build', to })
+  let shot = AL.shot(null, move('a', 'gate'), 1000)
+  check('the Tour camera watches a move', shot.job === 'a' && !shot.urgent && shot.until === 1000 + T.tour.shotMs, shot)
+  check('it keeps to one thing at a time', AL.shot(shot, move('b', 'gate'), 2000) === shot && AL.shot(shot, { type: 'verdict', job: 'b' }, 2000) === shot)
+  const urgent = AL.shot(shot, move('c', 'needs-human'), 2000)
+  check('an escalation always takes it, for as long as the alarm plays', urgent.job === 'c' && urgent.urgent && urgent.until === 2000 + AL.totalMs, urgent)
+  check('nothing else takes it back until the alarm has played', AL.shot(urgent, move('d', 'review'), 5000) === urgent && AL.shot(urgent, { type: 'arrive', job: 'd' }, 5000) === urgent
+    && AL.shot(urgent, move('d', 'review'), 2000 + AL.totalMs).job === 'd' && AL.shot(urgent, move('e', 'needs-human'), 3000).job === 'e')
+  check('when nothing is happening it holds the overview', AL.shot(null, { type: 'coin', job: 'a' }, 0) === null && AL.shot(null, { type: 'verdict', job: 'a' }, 0) === null)
 
   // The cast's kit has what the tables ask of it.
   const K = OW.cast
   const props = [...T.crew.roles, ...T.reviewers].map((x) => x.prop)
-  const motions = [...T.crew.roles, ...T.reviewers].map((x) => x.motion).concat(T.crew.offDuty.map((x) => x.pose), ['walk', 'salute', 'cheer'])
+  const motions = [...T.crew.roles, ...T.reviewers].map((x) => x.motion).concat(T.crew.offDuty.map((x) => x.pose), ['walk', 'salute', 'cheer', 'freeze', 'lift'])
   check('every role has its prop and its motion', props.every((x) => typeof K.PROPS[x] === 'function') && motions.every((x) => typeof K.MOTIONS[x] === 'function'), [props.filter((x) => !K.PROPS[x]), motions.filter((x) => !K.MOTIONS[x])])
   const recipes = Array.from({ length: 60 }, (_, i) => JSON.stringify(K.recipe('builder:' + i)))
   check('a robot is a seeded recipe: the same role on the same job is the same robot', same(K.recipe('builder:003'), K.recipe('builder:003')) && new Set(recipes).size > 20, new Set(recipes).size)
@@ -468,7 +597,7 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
     async list(url) { return D.listing(built(), url) } } })
   const moves = {}, events = {}, views = {}, kinds = new Set(); let ok = true, most = 0, sum = 0, polls = 0, problems = new Set(), crewed = true
   world = null
-  for (clock = 0; clock <= 560; clock += 0.5) {
+  for (clock = 0; clock <= 780; clock += 0.5) {
     r = await demo.poll(); ok = ok && r.ok
     world = OW.state.place(r.snapshot, world)
     const live = r.snapshot.jobs.filter((x) => x.live).length
@@ -519,6 +648,26 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
   check('an unknown stage is a problem to show, on the error plate', [...problems].some((x) => x.includes(scripts['unknown-stage'].id) && x.includes('teleporting')) && view('unknown-stage', 'teleporting').district === 'unknown')
   const escalated = view('escalated', 'needs-human')
   check('an escalation says why, in the board\'s words for the card', escalated.cause.kind === 'approver' && escalated.flag === 'your call' && escalated.hint[0].startsWith('merge PR #'), escalated.cause)
+  const played = Object.fromEntries(['blocked', 'gate-exhausted', 'rounds-exhausted', 'escalated', 'merge-failed'].map((name) => [name, view(name, 'needs-human').cause]))
+  check('the demo plays each of the five causes, read from the files the factory would write',
+    same(Object.values(played).map((c) => c.kind), ['builder-blocked', 'gate-failed', 'rounds-exhausted', 'approver', 'merge-failed']) && played.blocked.keyNeeded && !played['merge-failed'].keyNeeded, played)
+  check('a job that comes back from a person with feedback gets max_rounds more', view('blocked', 'needs-human').roundLimit === 3 && view('blocked', 'merged').round === 2 && view('blocked', 'merged').roundLimit === 4
+    && view('merge-failed', 'merged').round === 2 && view('merge-failed', 'merged').roundLimit === 4, [view('blocked', 'merged').round, view('blocked', 'merged').roundLimit])
+  check('each way out of the Alarm Bay: feedback, a reject, a person\'s merge',
+    walked('blocked').join().includes('needs-human,build') && walked('merge-failed').join().includes('needs-human,build')
+    && walked('gate-exhausted').slice(-2).join() === 'needs-human,rejected' && walked('rounds-exhausted').slice(-2).join() === 'needs-human,merged' && walked('escalated').slice(-2).join() === 'needs-human,merged')
+  check('the last-round gate failure and the exhausted rounds use up every round first', view('gate-exhausted', 'needs-human').round === 3 && view('rounds-exhausted', 'needs-human').round === 3
+    && same(of('gate-exhausted', 'gate-result').map((e) => e.result), ['FAIL', 'FAIL', 'FAIL']))
+  const git = view('git-handoff', 'handoff')
+  check('git mode: no PR, so the job waits on the calm pad for a person to open one and merge it',
+    git.pr === null && git.flag === 'ready for PR' && git.hint[0] === 'open a PR from ' + git.branch + ' and merge it' && walked('git-handoff').slice(-2).join() === 'handoff,merged' && git.cause === null)
+  // The debug panel's hold on the demo: a forced job reads like any other change.
+  const held = D.build(0, 300)
+  const some = held.folders.find((f) => JSON.parse(held.files.get('jobs/' + f + '/job.json')).stage === 'build') || held.folders[held.folders.length - 1]
+  D.force(held, some, { stage: 'needs-human', cause: 'merge-failed' }, 300)
+  const forcedJob = JSON.parse(held.files.get('jobs/' + some + '/job.json'))
+  check('a forced job is in the stage it was forced to, for the cause it was given', forcedJob.stage === 'needs-human' && forcedJob.round >= 1
+    && OW.data.escalationCause(held.files.get('jobs/' + some + '/decision.md'), null).kind === 'merge-failed' && OW.data.escalationCause(D.escalation('nonsense', 1), null).kind === 'unknown')
   const colors = new Set(Object.values(views).flatMap((v) => Object.values(v).map((x) => x.repoColor)))
   check('workspace mode: three repos, three of the board\'s colors', same([...colors].sort(), T.repoColors.slice(0, 3).sort()), [...colors])
   clock = 5000; r = await demo.poll()

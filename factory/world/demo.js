@@ -9,9 +9,14 @@
    The scenarios live in tables.js, one walk through the stages each: the clean
    path, a question for the author, a reject, a failed gate, a reviewer who
    wants changes, files and code-and-files jobs, a reopened ticket, an issue
-   split across repos, a stage the page doesn't know, an escalation. They play
-   in turn, in a workspace of three repos, each job starting once the one
-   before is a third of the way through its work. */
+   split across repos, a stage the page doesn't know, each of the five ways a
+   job comes to need a human and each way out of that (feedback, a reject, a
+   person's merge), a git-mode hand-off. They play in turn, in a workspace of
+   three repos, each job starting once the one before is a third of the way
+   through its work.
+
+   The debug panel can also take hold of the stand-in: force a job to a stage,
+   pause the clock or step it. */
 (function (OW) {
   const T = OW.tables
   const D = T.demo
@@ -77,7 +82,7 @@
     const deliverable = job.deliverable || 'code'
     return {
       k, id: `${number(k)}-${slug(title)}`, title, scenario: scenario.name, steps: scenario.steps, start, begins, repo,
-      risk: job.risk, surfaces: job.surfaces, deliverable, rescoped: job.rescoped === true,
+      risk: job.risk, surfaces: job.surfaces, deliverable, rescoped: job.rescoped === true, git: job.git === true,
       reopen: job.reopen === true, splits: REPOS.filter((r) => r !== repo).slice(0, job.splits || 0),
       ...route(job.risk, job.surfaces, deliverable),
     }
@@ -87,6 +92,21 @@
 
   const WHY = 'The change does what the spec says and every review passed, but it alters how saved amounts are '
     + 'rounded. That is a product call, not a code one.'
+  const BLOCKED = 'The totals come from the live database and there is no way to read it from here.\n\n'
+    + '### Live data request\n1. `select count(*) from results where day >= current_date - 30` on the reporting replica\n'
+
+  // decision.md for a job that needs a human, in the words factory/bin/job and
+  // the approver use for each cause. Anything else is a cause nobody can read.
+  function escalation(cause, round) {
+    const why = cause === 'builder-blocked' ? `The builder is blocked:\n\n${BLOCKED}`
+      : cause === 'gate-failed' ? `The gate failed in round ${round}, the last allowed round. See round-${round}/checks.md.\n`
+      : cause === 'rounds-exhausted' ? `Review rounds exhausted. Outstanding CHANGES in round-${round}/ from: code.\n`
+      : cause === 'merge-failed' ? 'The branch conflicts with main in: calc/round.py\n\n```\nCONFLICT (content): Merge conflict in calc/round.py\n```\n'
+      : cause === 'approver' ? `${WHY}\n\n## For the human\nMerge the PR to approve, or say what to change.\n`
+      : 'Something stopped the line, and nobody wrote down what.\n'
+    return `ESCALATE\n\n${cause === 'approver' ? '## Summary\n- A person should decide\n\n' : ''}## Why\n${why}`
+  }
+  const blockedBuild = () => `STATUS: BLOCKED\n\n## Summary\n- Blocked: live data needed\n\n## Blocked\n${BLOCKED}`
 
   // The files job `s` has written by second `t`, or null before its folder exists.
   function jobFiles(s, t) {
@@ -102,11 +122,13 @@
     // Walk the scenario up to now. A finished step has done everything it does;
     // the current one has done what it is far enough into.
     let round = 0
+    let limit = D.config.max_rounds
     let cost = 0
     let intake = null // what intake.md says
     let synced = null // what job.json's `intake` says: copied in when the job moves on
     let spec = false
     let built = false
+    let blocked = false
     let decision = null
     const rounds = [] // [round - 1] -> { gate, reviews }
     for (let j = 0; j <= i; j++) {
@@ -119,10 +141,12 @@
       } else if (step.stage === 'spec') {
         spec = done
       } else if (step.stage === 'build') {
+        // Back from a person with feedback: `job feedback` allows max_rounds more.
+        if (j > 0 && (steps[j - 1].stage === 'needs-human' || steps[j - 1].stage === 'handoff')) limit = round + D.config.max_rounds
         // Back at the bench after a failed gate or a reviewer's CHANGES: a new round.
-        if (j === 0 || steps[j - 1].stage !== 'build') { round++; built = false }
+        if (j === 0 || steps[j - 1].stage !== 'build') { round++; built = false; blocked = false }
         rounds[round - 1] = { gate: 'pending', reviews: {} }
-        if (into > 0.95) built = true
+        if (into > 0.95) { built = !step.blocked; blocked = step.blocked === true }
       } else if (step.stage === 'gate') {
         if (into > 0.6) rounds[round - 1].gate = step.gate || 'PASS'
       } else if (step.stage === 'review') {
@@ -130,7 +154,10 @@
           if (into > 0.3 + (0.6 * n) / names.length) rounds[round - 1].reviews[r] = (step.verdicts && step.verdicts[r]) || 'PASS'
         })
       } else if (step.stage === 'approve') {
-        if (into > 0.7) decision = step.decision === 'ESCALATE' ? 'ESCALATE' : 'APPROVE'
+        if (into > 0.7) decision = step.decision === 'ESCALATE' ? escalation('approver', round) : 'APPROVE\n\n## Summary\n- Every blocking review passed\n'
+      } else if (step.stage === 'needs-human') {
+        // factory/bin/job writes decision.md for every escalation the approver didn't make.
+        if (step.cause !== 'approver') decision = escalation(step.cause, round)
       }
       if (done) cost += step.stage === 'review' ? COST.review * names.length : COST[step.stage] || 0
     }
@@ -145,7 +172,8 @@
         + `RESCOPED: ${s.rescoped ? 'yes' : 'no'}\nDELIVERABLE: ${s.deliverable}\nREPO: ${s.repo}\n\n## Summary\n- ${intake}\n`)
     }
     if (spec) files.set('spec.md', `# ${s.title}\n`)
-    if (built || gated) files.set('build.md', 'STATUS: READY\n\n## Summary\n- Built\n')
+    if (blocked) files.set('build.md', blockedBuild())
+    else if (built || gated) files.set('build.md', 'STATUS: READY\n\n## Summary\n- Built\n')
     if ((built || gated) && s.deliverable !== 'code') {
       files.set('deliverables/01-change.sql', '-- a scripted file for the demo\n')
       if (s.deliverable === 'files') files.set('deliverables/02-check.csv', 'id,ok\n1,yes\n')
@@ -156,14 +184,14 @@
         files.set(`round-${n + 1}/review-${name}.md`, `VERDICT: ${verdict}\n\n## Summary\n- ${verdict === 'PASS' ? 'Looks right' : 'One thing to fix'}\n`)
       }
     })
-    if (decision === 'APPROVE') files.set('decision.md', 'APPROVE\n\n## Summary\n- Every blocking review passed\n')
-    if (decision === 'ESCALATE') files.set('decision.md', `ESCALATE\n\n## Summary\n- A person should decide\n\n## Why\n${WHY}\n\n## For the human\nMerge the PR to approve, or say what to change.\n`)
+    if (decision) files.set('decision.md', decision)
 
     files.set('job.json', JSON.stringify({
       id: s.id, issue: 101 + s.k, title: s.title, issue_url: null,
-      pr: gated && s.deliverable !== 'files' ? 201 + s.k : null, pr_url: null,
+      // Git mode has no PR: a person opens one from the branch when the job is handed off.
+      pr: gated && s.deliverable !== 'files' && !s.git ? 201 + s.k : null, pr_url: null,
       branch: `factory/${s.id}`, repo: s.repo, worktree: null,
-      stage, round, round_limit: D.config.max_rounds,
+      stage, round, round_limit: limit,
       // `job sync` copies intake.md in when the job moves on, not before.
       intake: synced ? { decision: synced, rescoped: s.rescoped, risk: s.risk, repo: s.repo, surfaces: s.surfaces } : null,
       agents: accepted ? { reviewers: s.reviewers, ...(s.advisory.length ? { advisory: s.advisory } : {}) } : null,
@@ -213,20 +241,49 @@
     return [...names]
   }
 
+  // ---- Taking hold of it (the debug panel) -------------------------------------
+
+  const ROUNDLESS = new Set(['intake', 'needs-info', 'spec', 'rejected'])
+
+  // Rewrite one job's files so it is at `stage` (and, in needs-human, there for `cause`), whatever its script says.
+  function force(built, id, { stage, cause }, seconds) {
+    const key = `jobs/${id}/job.json`
+    if (!built.files.has(key)) return
+    const job = JSON.parse(built.files.get(key))
+    job.stage = stage
+    job.ended = TERMINAL.has(stage) ? job.ended || stamp(seconds) : null
+    if (!ROUNDLESS.has(stage) && !job.round) job.round = 1
+    if (!job.intake) job.intake = { decision: 'ACCEPT', rescoped: false, risk: 'low', repo: job.repo, surfaces: [] }
+    if (!job.agents) job.agents = { reviewers: { ...D.config.routing.low } }
+    if (stage === 'needs-human') {
+      built.files.set(`jobs/${id}/decision.md`, escalation(cause || 'unknown', job.round))
+      if (cause === 'builder-blocked') built.files.set(`jobs/${id}/build.md`, blockedBuild())
+    }
+    built.files.set(key, JSON.stringify(job, null, 2))
+  }
+
   // The `source` the data layer reads, in place of the server.
   function createSource({ seed = null, speed = null, freeze = null, at = null } = {}) {
     const run = seed === null ? Math.floor(Math.random() * 1e6) : Math.abs(Math.floor(seed))
     const rate = speed !== null && speed > 0 ? speed : 1
-    const began = performance.now()
     const from = at !== null && at >= 0 ? at : D.startSeconds
-    const seconds = () => (freeze !== null ? Math.max(0, freeze) : from + ((performance.now() - began) / 1000) * rate)
+    // The clock: `banked` seconds, plus what has run since it was last started.
+    let banked = freeze !== null ? Math.max(0, freeze) : from
+    let running = freeze === null ? performance.now() : null
+    const seconds = () => banked + (running === null ? 0 : ((performance.now() - running) / 1000) * rate)
+    const forced = new Map() // job -> { stage, cause }
     let built = null
     let builtAt = -Infinity
     // One poll reads many files; give them all the same moment.
     const fs = () => {
-      if (performance.now() - builtAt > 200) { built = build(run, seconds()); builtAt = performance.now() }
+      if (performance.now() - builtAt > 200) {
+        built = build(run, seconds())
+        for (const [id, to] of forced) force(built, id, to, seconds())
+        builtAt = performance.now()
+      }
       return built
     }
+    const stale = () => { builtAt = -Infinity }
     return {
       seed: run,
       frozen: freeze !== null,
@@ -238,8 +295,17 @@
         return text
       },
       async list(url) { return listing(fs(), url) },
+      // What the debug panel does to it.
+      force(id, to) { if (to) forced.set(id, to); else forced.delete(id); stale() },
+      forced: () => new Map(forced),
+      pause(on) {
+        if (on && running !== null) { banked = seconds(); running = null } else if (!on && running === null) running = performance.now()
+        stale()
+      },
+      get paused() { return running === null },
+      step(by) { banked += by; stale() },
     }
   }
 
-  OW.demo = { createSource, build, listing, script, jobFiles, startOf, EPOCH, CYCLE }
+  OW.demo = { createSource, build, listing, script, jobFiles, startOf, escalation, force, EPOCH, CYCLE }
 })(globalThis.OpalWorks = globalThis.OpalWorks || {})

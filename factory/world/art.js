@@ -139,6 +139,39 @@
       }
       g.closePath(); g.fill()
     },
+    // A bolt of lightning: a short circuit.
+    zap(g, s) {
+      g.beginPath()
+      for (const [x, y] of [[0.1, -0.5], [-0.3, 0.06], [-0.04, 0.06], [-0.14, 0.5], [0.3, -0.1], [0.04, -0.1]]) g.lineTo(x * s, y * s)
+      g.closePath(); g.fill()
+    },
+    // A cog: something jammed.
+    gear(g, s) {
+      g.beginPath()
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2 - Math.PI / 16
+        const r = i % 4 < 2 ? s * 0.46 : s * 0.33
+        g.lineTo(Math.cos(a) * r, Math.sin(a) * r)
+      }
+      g.closePath()
+      g.moveTo(s * 0.14, 0); g.arc(0, 0, s * 0.14, 0, Math.PI * 2, true)
+      g.fill('evenodd')
+    },
+    // A track that splits in two: a call somebody has to make.
+    fork(g, s) {
+      g.lineWidth = s * 0.17; g.lineCap = 'round'; g.lineJoin = 'round'
+      g.beginPath(); g.moveTo(0, s * 0.4); g.lineTo(0, 0); g.lineTo(-s * 0.3, -s * 0.36); g.moveTo(0, 0); g.lineTo(s * 0.3, -s * 0.36); g.stroke()
+    },
+    // A burst: a collision.
+    crash(g, s) {
+      g.beginPath()
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2 - Math.PI / 2
+        const r = i % 2 ? s * 0.22 : s * (0.4 + 0.1 * ((i * 7) % 3) / 2)
+        g.lineTo(Math.cos(a) * r, Math.sin(a) * r)
+      }
+      g.closePath(); g.fill()
+    },
     // Two strips of tape, crossed: a patch.
     patch(g, s) {
       for (const a of [-0.6, 0.6]) {

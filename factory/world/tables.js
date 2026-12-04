@@ -5,6 +5,12 @@
    board (factory/dashboard.html). Keep it JSON: double quotes, no comments, no
    trailing commas.
 
+   `alarm`, `power` and `tour` are the timing of what happens when a job needs
+   a human, when the factory can't be read, and where the Tour camera looks.
+   alarm.js turns them into motion; the tests hold them to the limits that
+   matter (nothing flashes more than three times a second, no full-screen light
+   changes by more than a tenth in a frame).
+
    Layout is in map units: u runs across the screen in tile widths, v down it in
    tile heights. state.js turns them into isometric tile coordinates. A station's
    `area`, a bay's `slots` and a crew member's `at` are fractions of the
@@ -70,7 +76,6 @@
       "people": [
         { "who": "author", "district": "receiving", "when": "needs-info", "at": [0.3, 0.02] },
         { "who": "driver", "district": "receiving", "when": "reopen", "at": [0.5, 1.22] },
-        { "who": "operator", "district": "alarm", "when": "needs-human", "at": [0.86, 0.8] },
         { "who": "courier", "district": "handoff", "when": "handoff", "at": [0.86, 0.5] }
       ],
       "max": 48
@@ -183,10 +188,48 @@
       "flashHz": 2
     },
 
+    "alarm": {
+      "accidentMs": 2000,
+      "sirenDelayMs": 1500,
+      "sirenMs": 6000,
+      "sirenRampMs": 900,
+      "sirenFadeMs": 1500,
+      "rescueDelayMs": 2000,
+      "rescueMinMs": 2500,
+      "rescueMaxMs": 4500,
+      "shakePx": 8,
+      "shakeMs": 400,
+      "ambientShift": 0.25,
+      "ambientRampMs": 900,
+      "calmMs": 3000,
+      "coneRevMs": 4500,
+      "coneWidth": 0.62,
+      "coneAlpha": 0.2,
+      "sirenBeaconHz": 1,
+      "settledPulseMs": 1400,
+      "settledGapMs": 1800,
+      "maxPulses": 5,
+      "keyBlinkHz": 1,
+      "operatorMs": 1500,
+      "slowestFrameMs": 34,
+      "causes": [
+        { "kind": "builder-blocked", "accident": "vault", "icon": "lock", "sign": "locked", "keySign": "key needed" },
+        { "kind": "gate-failed", "accident": "short", "icon": "zap", "sign": "short circuit" },
+        { "kind": "rounds-exhausted", "accident": "jam", "icon": "gear", "sign": "jammed" },
+        { "kind": "approver", "accident": "fork", "icon": "fork", "sign": "your call" },
+        { "kind": "merge-failed", "accident": "crash", "icon": "crash", "sign": "collision" },
+        { "kind": "unknown", "accident": "stall", "icon": "bang", "sign": "stopped" }
+      ]
+    },
+
+    "power": { "floor": 0.15, "fadeMs": 1200, "recoverMs": 1500, "riseMs": 500, "veil": 0.5 },
+
+    "tour": { "zoom": 1.55, "easeMs": 420, "shotMs": 5200, "lingerMs": 1200, "maxBakePixels": 9000000 },
+
     "demo": {
       "startSeconds": 330,
       "minGapSeconds": 24,
-      "liveShare": 3,
+      "liveShare": 2.6,
       "keepSeconds": 900,
       "config": {
         "concurrency": 3,
@@ -243,6 +286,24 @@
           ]
         },
         {
+          "name": "blocked",
+          "what": "the builder is blocked and needs a key: a locked vault at the bench, feedback from a person, then the job is built",
+          "job": { "risk": "medium", "surfaces": [] },
+          "titles": ["Demo: show last month's totals", "Demo: report the busiest hour"],
+          "steps": [
+            { "stage": "intake", "seconds": 10 },
+            { "stage": "spec", "seconds": 12 },
+            { "stage": "build", "seconds": 18, "blocked": true },
+            { "stage": "needs-human", "seconds": 26, "cause": "builder-blocked" },
+            { "stage": "build", "seconds": 16 },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 18 },
+            { "stage": "approve", "seconds": 8 },
+            { "stage": "merging", "seconds": 10 },
+            { "stage": "merged", "seconds": 0 }
+          ]
+        },
+        {
           "name": "files",
           "what": "a files job: a canister, handed off, then delivered when a person has run it",
           "job": { "risk": "low", "surfaces": [], "deliverable": "files" },
@@ -278,6 +339,22 @@
           ]
         },
         {
+          "name": "escalated",
+          "what": "the approver hands the call to a person, who merges the PR",
+          "job": { "risk": "medium", "surfaces": [] },
+          "titles": ["Demo: change how rounding works for money"],
+          "steps": [
+            { "stage": "intake", "seconds": 10 },
+            { "stage": "spec", "seconds": 12 },
+            { "stage": "build", "seconds": 24 },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 20 },
+            { "stage": "approve", "seconds": 8, "decision": "ESCALATE" },
+            { "stage": "needs-human", "seconds": 30, "cause": "approver" },
+            { "stage": "merged", "seconds": 0 }
+          ]
+        },
+        {
           "name": "high-risk",
           "what": "a high-risk job with ui, security and db surfaces: all six lens stations staffed, two on trial",
           "job": { "risk": "high", "surfaces": ["ui", "security", "db"] },
@@ -301,6 +378,28 @@
           "steps": [
             { "stage": "intake", "seconds": 12, "decision": "REJECT" },
             { "stage": "rejected", "seconds": 0 }
+          ]
+        },
+        {
+          "name": "merge-failed",
+          "what": "the merge hits a conflict: a collision at the loading dock, feedback from a person, then it merges",
+          "job": { "risk": "medium", "surfaces": [] },
+          "titles": ["Demo: speed up the history list", "Demo: cache the last ten results"],
+          "steps": [
+            { "stage": "intake", "seconds": 10 },
+            { "stage": "spec", "seconds": 12 },
+            { "stage": "build", "seconds": 20 },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 18 },
+            { "stage": "approve", "seconds": 8 },
+            { "stage": "merging", "seconds": 8 },
+            { "stage": "needs-human", "seconds": 26, "cause": "merge-failed" },
+            { "stage": "build", "seconds": 12 },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 14 },
+            { "stage": "approve", "seconds": 8 },
+            { "stage": "merging", "seconds": 10 },
+            { "stage": "merged", "seconds": 0 }
           ]
         },
         {
@@ -339,6 +438,23 @@
           ]
         },
         {
+          "name": "git-handoff",
+          "what": "git mode: no PR to merge, so the finished job waits on the calm hand-off pad until a person merges it",
+          "job": { "risk": "low", "surfaces": [], "git": true },
+          "titles": ["Demo: add a sign-change key", "Demo: add a backspace key"],
+          "steps": [
+            { "stage": "intake", "seconds": 10 },
+            { "stage": "spec", "seconds": 12 },
+            { "stage": "build", "seconds": 22 },
+            { "stage": "gate", "seconds": 6 },
+            { "stage": "review", "seconds": 18 },
+            { "stage": "approve", "seconds": 8 },
+            { "stage": "merging", "seconds": 6 },
+            { "stage": "handoff", "seconds": 28 },
+            { "stage": "merged", "seconds": 0 }
+          ]
+        },
+        {
           "name": "both",
           "what": "code and files: a gem with a canister; the gem merges, the canister waits for a person",
           "job": { "risk": "medium", "surfaces": [], "deliverable": "both" },
@@ -353,6 +469,24 @@
             { "stage": "merging", "seconds": 8 },
             { "stage": "handoff", "seconds": 28 },
             { "stage": "merged", "seconds": 0 }
+          ]
+        },
+        {
+          "name": "gate-exhausted",
+          "what": "the gate fails on the last round: a short circuit at the arch, and the person rejects the job",
+          "job": { "risk": "low", "surfaces": [] },
+          "titles": ["Demo: support numbers in base seven", "Demo: accept roman numerals"],
+          "steps": [
+            { "stage": "intake", "seconds": 10 },
+            { "stage": "spec", "seconds": 12 },
+            { "stage": "build", "seconds": 18 },
+            { "stage": "gate", "seconds": 6, "gate": "FAIL" },
+            { "stage": "build", "seconds": 12 },
+            { "stage": "gate", "seconds": 6, "gate": "FAIL" },
+            { "stage": "build", "seconds": 12 },
+            { "stage": "gate", "seconds": 6, "gate": "FAIL" },
+            { "stage": "needs-human", "seconds": 26, "cause": "gate-failed" },
+            { "stage": "rejected", "seconds": 0 }
           ]
         },
         {
@@ -388,6 +522,27 @@
           ]
         },
         {
+          "name": "rounds-exhausted",
+          "what": "three rounds of CHANGES: a jam at the lens ring, and a person merges the PR anyway",
+          "job": { "risk": "low", "surfaces": [] },
+          "titles": ["Demo: tidy up the rounding helpers", "Demo: rename the memory keys"],
+          "steps": [
+            { "stage": "intake", "seconds": 10 },
+            { "stage": "spec", "seconds": 12 },
+            { "stage": "build", "seconds": 16 },
+            { "stage": "gate", "seconds": 5 },
+            { "stage": "review", "seconds": 14, "verdicts": { "code": "CHANGES" } },
+            { "stage": "build", "seconds": 10 },
+            { "stage": "gate", "seconds": 5 },
+            { "stage": "review", "seconds": 12, "verdicts": { "code": "CHANGES" } },
+            { "stage": "build", "seconds": 10 },
+            { "stage": "gate", "seconds": 5 },
+            { "stage": "review", "seconds": 12, "verdicts": { "code": "CHANGES" } },
+            { "stage": "needs-human", "seconds": 26, "cause": "rounds-exhausted" },
+            { "stage": "merged", "seconds": 0 }
+          ]
+        },
+        {
           "name": "unknown-stage",
           "what": "a stage this page has never heard of: the error plate and the banner",
           "job": { "risk": "low", "surfaces": [] },
@@ -417,22 +572,6 @@
             { "stage": "review", "seconds": 20 },
             { "stage": "approve", "seconds": 8 },
             { "stage": "merging", "seconds": 10 },
-            { "stage": "merged", "seconds": 0 }
-          ]
-        },
-        {
-          "name": "escalated",
-          "what": "the approver hands the call to a person, who merges the PR",
-          "job": { "risk": "medium", "surfaces": [] },
-          "titles": ["Demo: change how rounding works for money"],
-          "steps": [
-            { "stage": "intake", "seconds": 10 },
-            { "stage": "spec", "seconds": 12 },
-            { "stage": "build", "seconds": 24 },
-            { "stage": "gate", "seconds": 6 },
-            { "stage": "review", "seconds": 20 },
-            { "stage": "approve", "seconds": 8, "decision": "ESCALATE" },
-            { "stage": "needs-human", "seconds": 30 },
             { "stage": "merged", "seconds": 0 }
           ]
         }

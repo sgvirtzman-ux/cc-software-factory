@@ -1,4 +1,5 @@
-/* Opal Works: the HUD. The title plate, the Items list and the job panel.
+/* Opal Works: the HUD. The title plate, who is waiting for a person, the Items
+   list, the job panel, the Tour switch and the "connection lost" lantern.
 
    Plain DOM over the canvas, built from the same job views the world is. The
    Items list holds everything the island shows and needs no canvas at all.
@@ -8,6 +9,7 @@
 (function (OW) {
   const SHORT = OW.data.SHORT
   const MAX_COINS = 12
+  const MAX_ALERTS = 4
   const MARK = { PASS: '✓', CHANGES: '△', FAIL: '×', pending: '·' }
 
   const $ = (id) => document.getElementById(id)
@@ -69,6 +71,9 @@
     ? `needs a human${view.cause && view.cause.text ? `: ${view.cause.text}` : ''}`
     : view.flag)
 
+  // "003 needs a human: review rounds exhausted", "007 ready for PR".
+  const plain = (view) => `${view.num} ${waiting(view)}`
+
   // Workspace mode: the job's repo, in the color the board gives it.
   function repoTag(view) {
     if (!view.repo) return null
@@ -83,9 +88,10 @@
       : el('span', { text: l.text })))
   }
 
-  function create({ demo, onOpen, onClose, onHover }) {
+  function create({ demo, onOpen, onClose, onHover, onTour }) {
     let trayOpen = false
     let panelFor = null
+    let touring = false
 
     // ---- Status, banner ----------------------------------------------------
 
@@ -98,6 +104,41 @@
     function banner(problems) {
       const node = $('banner')
       if (changed(node, problems)) fill(node, ...problems.map((p) => el('div', { class: 'banner', text: p })))
+    }
+
+    // The factory can't be read (why, and whether it ever was), or it can again (null).
+    function outage(text, seen) {
+      $('outage').hidden = text === null
+      if (text === null) return
+      $('outage-title').textContent = seen ? 'Connection lost' : 'Can\u2019t read the factory'
+      $('outage-text').textContent = seen ? `${text}. Showing the factory as last seen.` : text
+    }
+
+    // ---- Waiting for a person ------------------------------------------------
+
+    // Every job in the Alarm Bay, then every one on the Hand-off Pad: what it
+    // is waiting for in plain words, and the first line of the board's hint.
+    function alerts(snapshot) {
+      const human = snapshot.jobs.filter((v) => v.stage === 'needs-human')
+      const pad = snapshot.jobs.filter((v) => v.stage === 'handoff')
+      const node = $('alerts')
+      const all = [...human, ...pad]
+      if (!changed(node, all.map((v) => [v.id, plain(v), v.hint]))) return
+      node.hidden = !all.length
+      const head = $('alerts-head')
+      head.className = `alerts-head ${human.length ? 'human' : ''}`
+      const count = (n, one, many) => `${n} ${n === 1 ? one : many}`
+      fill(head, el('span', { class: 'lamp', 'aria-hidden': 'true' }), [
+        human.length ? count(human.length, 'job needs a human', 'jobs need a human') : null,
+        pad.length ? count(pad.length, 'ready for hand-off', 'ready for hand-off') : null,
+      ].filter(Boolean).join(' · '))
+      fill($('alerts-list'), ...all.slice(0, MAX_ALERTS).map((v) => el('li', {},
+        el('button', { type: 'button', class: `alert ${v.stage === 'needs-human' ? 'human' : ''}`, 'data-job': v.id },
+          el('span', { text: plain(v) }),
+          v.hint.length ? el('span', { class: 'do', text: v.hint[0] }) : null))),
+      all.length > MAX_ALERTS ? el('li', { class: 'more', text: `+${all.length - MAX_ALERTS} more in Items` }) : null)
+      // Said once, when the set of escalated jobs changes.
+      $('alerts-live').textContent = human.map(plain).join('. ')
     }
 
     // ---- Title plate ---------------------------------------------------------
@@ -115,11 +156,13 @@
     function plate(view, snapshot) {
       const node = $('plate')
       const shown = view
-        ? [view.id, view.title, view.stage, view.round, view.roundLimit, view.cost, view.risk, view.live, waiting(view), view.repo]
+        ? [view.id, view.title, view.stage, view.round, view.roundLimit, view.cost, view.risk, view.live, waiting(view), view.repo, view.hint]
         : [snapshot.jobs.length, snapshot.running, snapshot.cost, snapshot.hidden]
       if (!changed(node, shown)) return
       node.classList.toggle('human', Boolean(view && view.stage === 'needs-human'))
       $('plate-row').hidden = !view
+      // What the board's card would tell you to do, for a job that waits on a person.
+      fill($('plate-hint'), ...(view ? view.hint : []).map((line) => el('div', { text: line })))
       if (!view) {
         const n = snapshot.jobs.length
         fill($('plate-kicker'), 'Opal Works')
@@ -131,7 +174,8 @@
       fill($('plate-kicker'), `${view.num} · ${view.slug}`,
         repoTag(view))
       $('plate-title').textContent = view.title
-      $('plate-sub').textContent = [where(view), waiting(view)].filter(Boolean).join(' · ')
+      // "003 needs a human: review rounds exhausted": the cause in plain words, first.
+      $('plate-sub').textContent = view.stage === 'needs-human' ? plain(view) : [where(view), waiting(view)].filter(Boolean).join(' · ')
       const left = Math.max(0, view.roundLimit - view.round)
       fill($('plate-coins'), ...coins(view))
       $('plate-coins').setAttribute('aria-label', `round ${view.round} of ${view.roundLimit}`)
@@ -227,9 +271,26 @@
       if (opened && focus) $('panel-title').focus()
     }
 
+    // ---- The Tour switch -------------------------------------------------------
+
+    function tour(on) {
+      touring = on
+      $('tour-toggle').setAttribute('aria-pressed', String(on))
+      $('camera-mode').textContent = on ? 'following the action' : 'overview'
+    }
+
     // ---- Wiring ----------------------------------------------------------------
 
     $('demo-tag').hidden = !demo
+    $('tour-toggle').addEventListener('click', () => onTour(!touring))
+    $('alerts-list').addEventListener('click', (e) => {
+      const b = e.target.closest('button.alert')
+      if (b) onOpen(b.dataset.job, b)
+    })
+    $('alerts-list').addEventListener('mouseover', (e) => { const b = e.target.closest('button.alert'); onHover(b ? b.dataset.job : null) })
+    $('alerts-list').addEventListener('mouseleave', () => onHover(null))
+    $('alerts-list').addEventListener('focusin', (e) => onHover(e.target.dataset.job || null))
+    $('alerts-list').addEventListener('focusout', () => onHover(null))
     $('items-toggle').addEventListener('click', () => tray(!trayOpen, { focus: true }))
     $('items-close').addEventListener('click', () => { tray(false); $('items-toggle').focus() })
     $('panel-close').addEventListener('click', () => onClose())
@@ -245,12 +306,16 @@
     $('items-rows').addEventListener('focusin', (e) => onHover(e.target.dataset.job || null))
     $('items-rows').addEventListener('focusout', () => onHover(null))
     document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName || '')) return
+      // T: the Tour camera. M: back to the map, the overview.
+      if (e.key === 't' || e.key === 'T') return onTour(!touring)
+      if (e.key === 'm' || e.key === 'M') return onTour(false)
       if (e.key !== 'Escape') return
       if (panelFor) onClose()
       else if (trayOpen) { tray(false); $('items-toggle').focus() }
     })
 
-    return { status, banner, plate, items, tray, panel, get trayOpen() { return trayOpen } }
+    return { status, banner, outage, alerts, plate, items, tray, panel, tour, get trayOpen() { return trayOpen } }
   }
 
   OW.hud = { create }

@@ -98,7 +98,8 @@
   // At most `maxActive` transits play at once; the rest wait their turn. One
   // that has waited past `maxAgeMs` is skipped, and its product is simply put
   // where it belongs. A job has one waiting move at most: a newer one replaces
-  // its destination. An escalation jumps the queue.
+  // its destination. An escalation jumps the queue, and doesn't wait for a
+  // free place either: the rescue plays whatever else is going on.
   function createQueue({ maxActive = T.timing.maxActive, maxAgeMs = T.timing.maxAgeMs } = {}) {
     let waiting = []
     const active = new Map()
@@ -127,7 +128,7 @@
         const still = []
         for (const item of waiting) {
           if (now - item.at > maxAgeMs) skipped.push(item)
-          else if (!active.has(item.job) && active.size < maxActive) { active.set(item.job, item); started.push(item) }
+          else if (!active.has(item.job) && (urgent(item) || active.size < maxActive)) { active.set(item.job, item); started.push(item) }
           else still.push(item)
         }
         waiting = still

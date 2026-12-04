@@ -126,6 +126,10 @@
     walk(t) { const s = wave(t, 1.9); return { ...still, fore: 0.6 * s, aft: -0.6 * s, bob: -Math.abs(s) * 1.2, step: s } },
     salute() { return { ...still, fore: 2.8, aft: 0, lean: -0.03 } },
     cheer(t, phase) { const s = wave(t + phase, 1.5); return { ...still, fore: 2.7 + 0.25 * s, aft: 2.7 - 0.25 * s, bob: -Math.abs(s) * 3.2 } },
+    // Something just went wrong across the floor: stop, straighten up and look.
+    freeze() { return { ...still, fore: 0.9, aft: 0.7, lean: -0.08, head: -0.12, bob: -1.5 } },
+    // Loading a product onto the rescue cart.
+    lift(t) { const s = 0.5 + 0.5 * wave(t, 0.8); return { ...still, fore: 1.2 + 0.5 * s, aft: 1.2 + 0.5 * s, lean: 0.16, bob: 1.2 - 2.4 * s } },
     stand() { return { ...still } },
   }
   const pose = (motion, t, phase) => (MOTIONS[motion] || MOTIONS.stand)(t, phase || 0)
@@ -213,7 +217,7 @@
     g.save()
     g.translate(2.2, -36.5)
     const glyph = p.asleep ? null : o.glyph || 'dot'
-    if (glyph) icon(g, glyph, 6.4, glyph === 'check' ? C.pass : glyph === 'wrench' ? C.amber : C.cyan)
+    if (glyph) icon(g, glyph, 6.4, glyph === 'check' ? C.pass : glyph === 'wrench' ? C.amber : glyph === 'bang' ? C.magenta : C.cyan)
     else { g.strokeStyle = alpha(C.cyan, 0.7); g.lineWidth = 1.1; g.beginPath(); g.moveTo(-3, 0.5); g.lineTo(3, 0.5); g.stroke() }
     g.restore()
     g.restore()
@@ -234,7 +238,11 @@
 
   // ---- A person --------------------------------------------------------------------
 
-  // o: { who, seed, t, light, waving, half }. half: only from the waist up (at a window, in a cab).
+  // o: { who, seed, t, light, waving, half, prop, walking, arm, thumb, hold }.
+  // half: only from the waist up (at a window, in a cab). walking: a stride in
+  // time with t. arm: where the near arm is, as an angle up from hanging, in
+  // place of a wave. thumb: a thumbs-up at the end of it. hold: what the far
+  // hand carries.
   function person(g, o) {
     const rand = A.seeded(A.hash(o.seed || o.who))
     const skin = SKIN[Math.floor(rand() * SKIN.length)]
@@ -243,20 +251,24 @@
     const lit = (hex) => mix(hex, C.charcoal, 0.6 * (1 - o.light))
     const clothes = lit(CLOTHES[o.who] || CLOTHES.operator)
     const t = o.t
-    const up = o.waving ? 2.6 + 0.35 * Math.sin(t * 6) : 0.2
+    const stride = o.walking ? Math.sin(t * 1.9 * Math.PI * 2) : 0
+    const up = o.arm !== undefined && o.arm !== null ? o.arm : o.waving ? 2.6 + 0.35 * Math.sin(t * 6) : 0.2 + 0.4 * stride
     if (!o.half) {
       g.fillStyle = alpha(C.black, 0.4)
       g.beginPath(); g.ellipse(0, 0.5, 10, 4, 0, 0, Math.PI * 2); g.fill()
-      for (const s of [-1, 1]) { g.beginPath(); rr(g, s * 3.6 - 2.5, -14, 5, 14, 2.2); g.fillStyle = lit(mix(C.lifted, C.charcoal, 0.3)); g.fill() }
+      for (const s of [-1, 1]) { g.beginPath(); rr(g, s * 3.6 - 2.5 + stride * s * 2.2, -14 - Math.max(0, stride * s) * 2.6, 5, 14, 2.2); g.fillStyle = lit(mix(C.lifted, C.charcoal, 0.3)); g.fill() }
     }
+    if (o.walking) g.translate(0, -Math.abs(stride) * 1.1)
     // The far arm, the body, the near arm (which waves).
-    g.save(); g.translate(-6.5, -30); g.rotate(-0.12); g.beginPath(); rr(g, -2, 0, 4, 13, 2); g.fillStyle = mix(clothes, C.black, 0.25); g.fill(); g.restore()
+    g.save(); g.translate(-6.5, -30); g.rotate(-0.12 + (o.hold ? -0.5 : 0.4 * stride)); g.beginPath(); rr(g, -2, 0, 4, 13, 2); g.fillStyle = mix(clothes, C.black, 0.25); g.fill()
+    if (o.hold && PROPS[o.hold]) { g.translate(0, 13); g.rotate(Math.PI + 0.5); PROPS[o.hold](g, {}) }
+    g.restore()
     g.beginPath(); g.moveTo(-7, -32); g.quadraticCurveTo(0, -35, 7, -32); g.lineTo(8.5, -13); g.quadraticCurveTo(0, -10.5, -8.5, -13); g.closePath()
     g.fillStyle = clothes; g.fill()
     g.save(); g.translate(6.5, -30); g.rotate(-up)
     g.beginPath(); rr(g, -2, 0, 4, 13, 2); g.fillStyle = clothes; g.fill()
     g.beginPath(); g.arc(0, 13.5, 2.5, 0, Math.PI * 2); g.fillStyle = lit(skin); g.fill()
-    if (o.prop && PROPS[o.prop]) { g.translate(0, 13.5); g.rotate(up * 0.55 + Math.PI); PROPS[o.prop](g, {}) }
+    if (o.thumb) { g.beginPath(); rr(g, -1.2, 13.5, 2.4, 6, 1.2); g.fill() } else if (o.prop && PROPS[o.prop]) { g.translate(0, 13.5); g.rotate(up * 0.55 + Math.PI); PROPS[o.prop](g, {}) }
     g.restore()
     // Head, and tall hair.
     g.fillStyle = lit(skin); g.beginPath(); g.arc(0, -39.5, 6.6, 0, Math.PI * 2); g.fill()

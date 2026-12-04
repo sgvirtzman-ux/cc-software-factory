@@ -131,6 +131,7 @@ factory/world/tables.js
 factory/world/data.js
 factory/world/state.js
 factory/world/motion.js
+factory/world/alarm.js
 factory/world/demo.js
 factory/world/art.js
 factory/world/goods.js
@@ -139,6 +140,7 @@ factory/world/scene.js
 factory/world/props.js
 factory/world/render.js
 factory/world/hud.js
+factory/world/debug.js
 factory/world/main.js
 factory/assets/favicon.ico
 factory/assets/opal-mark.svg
