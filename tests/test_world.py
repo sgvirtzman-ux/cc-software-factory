@@ -16,7 +16,15 @@ The alarm (a job that needs a human) is held to its limits here, from the plain
 numbers in tables.js: the accident, the siren and the rescue start in that
 order and are over inside ten seconds; the settled beacon pulses once a second
 at most; nothing flashes more than three times a second; no full-screen light
-changes by more than a tenth in a frame; the hand-off never uses it."""
+changes by more than a tenth in a frame; the hand-off never uses it.
+
+So are sound (synthesized from the notes in tables.js, never a file; off until
+turned on and silent until a click or a key; the siren quiet and six seconds
+at most), the settings (the URL wins over what was remembered, and a
+localStorage that throws breaks nothing), the kiosk, what the page gives up
+when frames are short and in which order, the pools that are capped, and
+accessibility: the HUD's text contrast, focus rings, the keys, less motion,
+and an announcer that speaks no faster than once every three seconds."""
 import ast, json, os, re, shutil, socket, subprocess, sys, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from support import BASE_ENV, REPO, Checks
@@ -240,6 +248,130 @@ check("the hand-off pad has no siren lamp, and its beacon is never magenta",
 check("the siren is one cone and a wash, never a strobe: nothing fills the screen with magenta",
       not re.search(r"fillStyle = (alpha\()?C\.magenta[^\n]*\n\s*ctx\.fillRect\(0, 0, size\.w", alarm_code))
 
+# ---- Sound: synthesized, quiet, off until asked for ---------------------------------
+snd = tables["sound"]
+sounds = snd["sounds"]
+length = lambda voices: max(v.get("at", 0) + v["ms"] for v in voices)
+audio_src, main_src = stripped["world/audio.js"], stripped["world/main.js"]
+files = r"""(?i)\.(mp3|wav|ogg|m4a|aac|flac)\b|new Audio\(|<audio\b|decodeAudioData"""
+check("every sound is synthesized: no audio file anywhere", not found(files), found(files))
+check("the sounds the spec lists are all there: a stamp, the gate's chime, a merge chime, a jingle, the siren, a hum",
+      {"thunk", "stamp", "seal", "chime", "buzz", "merge", "jingle"} <= set(sounds) and snd.get("siren") and snd.get("hum"), sorted(sounds))
+check("the siren sounds for six seconds at most", al["sirenMs"] <= 6000 and "SIREN_MAX_MS = 6000" in audio_src and "Math.min(" in audio_src, al["sirenMs"])
+check("an alarm that was already on gets two seconds of it at most", 0 < snd["shortSirenMs"] <= 2000, snd["shortSirenMs"])
+peaks = {name: max(v["gain"] for v in voices) for name, voices in sounds.items()}
+check("the siren is the quietest sound on the island but the hum", snd["hum"]["gain"] < snd["siren"]["gain"] < min(peaks.values()) and snd["siren"]["gain"] <= 0.1, (snd["siren"]["gain"], peaks))
+check("the hum is very quiet", 0 < snd["hum"]["gain"] <= 0.02)
+check("nothing is loud: every note's level and the master's are held down", all(0 < g <= 0.35 for g in peaks.values()) and 0 < snd["master"] <= 0.6, peaks)
+check("the siren sweeps slowly between two pitches", 0 < snd["siren"]["sweepHz"] <= 1 and 200 <= snd["siren"]["low"] < snd["siren"]["high"] <= 1000)
+freqs = [f for voices in sounds.values() for v in voices if not v.get("noise") for f in (v["freq"] if isinstance(v["freq"], list) else [v["freq"]])]
+check("every note is in a comfortable range, and every sound is short", all(40 <= f <= 2000 for f in freqs) and all(length(v) <= 1500 for v in sounds.values()),
+      {n: length(v) for n, v in sounds.items()})
+jingle = [v["freq"] for v in sounds["jingle"]]
+turns = sum(1 for a, b, c in zip(jingle, jingle[1:], jingle[2:]) if (b - a) * (c - b) < 0)
+check("the jingle is six notes of its own: not a run up a scale or a chord", len(jingle) == 6 and len(set(jingle)) >= 5 and turns >= 3, (jingle, turns))
+check("a few sounds at a time, and never the same one twice in a moment", 1 <= snd["maxVoices"] <= 12 and snd["minGapMs"] >= 50)
+check("the only AudioContext is made in main.js, and audio.js makes it in unlock() alone",
+      found(r"new AudioContext\(") == ["world/main.js"] and len(re.findall(r"\bmake\(\)", audio_src)) == 1
+      and re.search(r"function unlock\(ready\) \{.*?\bmake\(\)", audio_src, re.S) is not None, found(r"new AudioContext\("))
+unlocks = re.findall(r"(?m)^(.*)audio\.unlock\(", main_src)
+check("unlock() is only ever called from a click or a key press: the first touch, or the Sound switch itself",
+      len(unlocks) == 2 and re.search(r"function firstTouch\(\) \{\s*audio\.unlock\(", main_src) is not None
+      and re.search(r"function setSound\(wanted\) \{.*?if \(wanted\) audio\.unlock\(", main_src, re.S) is not None
+      and "addEventListener('pointerdown', firstTouch" in main_src and "addEventListener('keydown', firstTouch" in main_src
+      and "onSound: setSound" in main_src, unlocks)
+check("sound starts off: on only by ?sound=1, the Menu or S", "sound: sound !== null ? sound : stored.get('sound') === 'on'" in stripped["world/prefs.js"])
+check("the renderer makes no sound itself: it says when one belongs", "audio" not in stripped["world/render.js"].lower() and "onSound" in stripped["world/render.js"])
+
+# ---- Settings, URL parameters and the kiosk ---------------------------------------------
+prefs_src = stripped["world/prefs.js"]
+check("the URL parameters the spec names are read", all(f"'{name}'" in prefs_src for name in ("camera", "sound", "quality", "kiosk"))
+      and all(x in prefs_src for x in ("'overview', 'tour', 'follow'", "'auto', 'high', 'low'")))
+check("localStorage is only touched in prefs.js, inside try/catch", found(r"\blocalStorage\b") == ["world/main.js"] and "storage(() => window.localStorage)" in main_src
+      and prefs_src.count("try {") >= 3 and "getItem" in prefs_src and "setItem" in prefs_src, found(r"\blocalStorage\b"))
+fetches = re.findall(r"\bfetch\(([^)]*)\)", main_src)
+check("the page only ever reads: every fetch is a plain GET, and config.json is never written", fetches and all(f == "url, { cache: 'no-store' }" for f in fetches), fetches)
+hud_t = tables["hud"]
+check("the kiosk hides the pointer after three idle seconds", hud_t["idleMs"] == 3000 and "T.hud.idleMs" in main_src and re.search(r"\.kiosk\.idle[^{]*\{ cursor: none", page) is not None)
+check("the kiosk hides the status, the board link and the menu button", re.search(r"\.kiosk \.status, \.kiosk #board-link, \.kiosk #menu-toggle \{ display: none; \}", page) is not None)
+check("the kiosk starts in Tour, and asks for fullscreen from a click", "kiosk ? 'tour'" in prefs_src
+      and re.search(r"addEventListener\('click', \(\) => \{[^}]*requestFullscreen", main_src, re.S) is not None)
+check("the DEMO tag stays in the kiosk", ".kiosk .demo-tag" not in page and ".kiosk #demo-tag" not in page)
+
+# ---- Accessibility: contrast, focus, keys, less motion, the live region ------------------
+root = dict(re.findall(r"--([\w-]+): (#[0-9a-fA-F]{6})", re.search(r":root \{(.*?)\n  \}", page, re.S).group(1)))
+def luminance(color):
+    channel = lambda v: v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = (channel(int(color[i:i + 2], 16) / 255) for i in (1, 3, 5))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+def contrast(a, b):
+    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+plates = [root["charcoal"], root["card"], root["card-hover"]]
+inks = {"text": root["text"], "muted": root["muted"], "cyan": root["opal-cyan"], "pass": root["pass"], "changes": root["changes"], "magenta": root["opal-magenta"]}
+low = {f"{name} on {plate}": round(contrast(ink, plate), 2) for name, ink in inks.items() for plate in plates if contrast(ink, plate) < 4.5}
+check("HUD text is at least 4.5:1 on every plate", not low, low)
+check("the faint token is for hairlines and marks, never for words", contrast(root["faint"], root["charcoal"]) < 4.5 and not re.search(r"(?<![-\w])color: var\(--faint\)", page))
+check("every control shows a cyan focus ring", ":focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }" in page and "--active: var(--opal-cyan);" in page)
+unringed = [m for m in re.findall(r"([^{}]+)\{[^{}]*outline: none", stripped["world.html"]) if not re.fullmatch(r"\s*\.\w+ h2:focus\s*", m)]
+check("the ring is only ever taken off a heading that script moves focus to", not unringed, unringed)
+check("the island is hidden from a screen reader; each job on it is a button with a name",
+      '<canvas id="world" aria-hidden="true">' in page and "b.type = 'button'" in stripped["world/render.js"] and "setAttribute('aria-label', text)" in stripped["world/render.js"])
+hud_src = stripped["world/hud.js"]
+keydown = hud_src[hud_src.index("document.addEventListener('keydown'"):]
+keys = re.findall(r"key === '([^']+)'", keydown) + re.findall(r"key !== '([^']+)'", keydown)
+shown = re.findall(r"<dt><kbd>([^<]+)</kbd></dt>", page)
+check("the keys: M, F, T, S, I, ? and Esc", set(keys) == {"m", "f", "t", "s", "i", "?", "Escape"}, keys)
+check("and the Menu lists every one of them", {k.lower() for k in shown} >= {"tab", "enter", "m", "f", "t", "s", "i", "?", "esc"}, shown)
+check("a polite live region speaks, no faster than once every three seconds",
+      '<div class="sr" id="live" role="status" aria-live="polite"></div>' in page and hud_t["announceGapMs"] >= 3000 and "createAnnouncer({ say: hud.say })" in main_src)
+check("the ticker is for the eye only: the same words are not read twice", '<ol class="ticker" id="ticker" aria-hidden="true">' in page and page.count('aria-live="polite"') == 1)
+animated = set(re.findall(r"(?m)^\s*(\.[\w.\- ]+?) \{[^}]*animation: \w+", page))
+stilled = re.search(r"@media \(prefers-reduced-motion: reduce\) \{(.*?)\n  \}", page, re.S).group(1)
+check("less motion stills every CSS animation, by the system's setting or the Menu's",
+      animated and all(sel in stilled and f".less-motion {sel}" in page for sel in animated), sorted(animated))
+check("less motion follows the system's setting as it changes, and the Menu can ask for it too",
+      "matchMedia('(prefers-reduced-motion: reduce)')" in main_src and "addEventListener('change', applyMotion)" in main_src and 'id="set-motion"' in page)
+check("the Menu has the settings, a legend drawn with the island's own icons, and the keys",
+      all(f'id="{x}"' in page for x in ("set-sound", "set-hum", "set-motion", "set-camera", "set-quality", "menu-legend")) and "OW.art.icon(g, what.icon" in hud_src)
+legend = re.search(r"function legendRows\(\) \{(.*?)\n  \}\n", sources["world/hud.js"], re.S).group(1)
+check("the legend names every verdict's shape and every cause's sign", all(f"icon: '{x}'" in legend for x in ("check", "wrench", "x", "dot", "patch", "star", "key"))
+      and all(f"'{c['kind']}'" in legend or c["kind"] == "unknown" for c in al["causes"]) and "cause.unknown" in legend)
+
+# ---- Performance: what is given up, in which order, and what is capped --------------------
+ql = tables["quality"]
+levels = ql["levels"]
+first = lambda pred: next(i for i, lv in enumerate(levels) if pred(lv))
+check("quality steps down in the stated order: particles, then glow, then resolution",
+      levels[0] == {"name": levels[0]["name"], "particles": 1, "glow": True, "scale": 1}
+      and 0 < first(lambda lv: lv["particles"] < 1) < first(lambda lv: not lv["glow"]) < first(lambda lv: lv["scale"] < 1), levels)
+mono = lambda key: all(a[key] >= b[key] for a, b in zip(levels, levels[1:]))
+check("and never gives anything back on the way down", mono("particles") and mono("glow") and mono("scale") and len({lv["name"] for lv in levels}) == len(levels))
+check("it aims for 60 frames a second and never waits below 30", ql["targetFps"] == 60 and ql["floorFps"] == 30 and 0.5 < ql["downShare"] < ql["upShare"] <= 1)
+check("?quality=low is a level that is never slower: less to draw, on the same canvas", 0 < ql["low"] < len(levels) and levels[ql["low"]]["scale"] == 1 and not levels[ql["low"]]["glow"])
+render_src = stripped["world/render.js"]
+check("the device pixel ratio is capped at 2", "Math.min(window.devicePixelRatio || 1, 2)" in render_src)
+check("particles, effects and crew are capped pools", all(x in render_src for x in ("TM.maxParticles * q.particles", "effects.length > TM.maxEffects", "T.crew.max"))
+      and 0 < tables["timing"]["maxParticles"] <= 500 and 0 < tables["timing"]["maxEffects"] <= 100 and 0 < tables["crew"]["max"] <= 100)
+check("the ticker and the announcer hold a few lines, not a history", 1 <= hud_t["tickerLines"] <= 5 and 1 <= hud_t["announceMax"] <= 12)
+check("no frames are drawn while the tab is hidden, and sound stops", "if (!raf && !document.hidden) raf = requestAnimationFrame(frame)" in render_src and "audio.pause(document.hidden)" in main_src)
+debug_src = sources["world/debug.js"]
+check("the debug panel plays any event and any sound, pins the quality, and shows the frame rate, the pools and the state",
+      all(x in debug_src for x in ("app.play(", "app.audio.play(", "app.audio.siren(", "OW.quality.MODES", "i.fps", "i.frameMs", "i.pools", "world state", "JSON.stringify")))
+
+# ---- The files, and the docs that tell of them ----------------------------------------------
+on_disk = {p.relative_to(FACTORY).as_posix() for p in WORLD.glob("*.js")}
+check("every script in factory/world/ is loaded by the page", set(scripts) == on_disk, set(scripts) ^ on_disk)
+install = read(REPO / "INSTALL.md")
+unlisted = [f for f in ["world.html", *sorted(on_disk)] if f"factory/{f}\n" not in install]
+check("INSTALL.md lists every file of the world page", not unlisted, unlisted)
+readme = read(REPO / "README.md")
+check("README.md tells of the demo, the kiosk, sound, quality and the camera", all(x in readme for x in ("?demo=1", "?kiosk=1", "?sound=1", "?quality=", "?camera=")))
+shots = re.findall(r"\]\((docs/assets/world/[^)]+)\)", readme)
+check("its reference screenshots are in docs/assets/world/", len(shots) >= 4 and all((REPO / s).is_file() for s in shots), shots)
+check("DESIGN.md says what the world page is and isn't", "Opal Works" in read(REPO / "DESIGN.md"))
+check("tests/README.md has the screenshot procedure", "freeze=" in read(REPO / "tests" / "README.md") and "docs/assets/world" in read(REPO / "tests" / "README.md"))
+
 # ---- The board and the world link to each other ------------------------------
 
 check("the board links to the world", 'href="world.html"' in board)
@@ -254,7 +386,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm')
 const dir = process.argv[2]
 const quiet = []
 console.warn = (...a) => quiet.push(a.join(' '))
-for (const f of ['tables', 'data', 'state', 'motion', 'alarm', 'demo', 'art', 'goods', 'cast']) vm.runInThisContext(fs.readFileSync(path.join(dir, f + '.js'), 'utf8'), { filename: f + '.js' })
+for (const f of ['tables', 'data', 'state', 'motion', 'alarm', 'quality', 'prefs', 'news', 'audio', 'demo', 'art', 'goods', 'cast']) vm.runInThisContext(fs.readFileSync(path.join(dir, f + '.js'), 'utf8'), { filename: f + '.js' })
 const OW = globalThis.OpalWorks, T = OW.tables
 const check = (name, cond, detail) => console.log((cond ? 'PASS ' : 'FAIL ') + name + (!cond && detail !== undefined ? '  [' + JSON.stringify(detail) + ']' : ''))
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -675,6 +807,201 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
   clock = 500000; r = await demo.poll()
   const sizes = demo.cacheSizes()
   check('a long demo run stays small: old job folders go, and the caches with them', r.ok && built().folders.length <= 40 && sizes.rounds + sizes.decisions <= 80, [built().folders.length, sizes])
+
+  // ---- Settings: the URL wins, then what was remembered, then the default ----------------
+  {
+  const PR = OW.prefs
+  const url = (q) => new URLSearchParams(q)
+  const box = (init) => { const m = new Map(Object.entries(init || {})); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)) }, m } }
+  const none = PR.storage(() => box())
+  check('with nothing chosen: the overview, no sound, no hum, auto quality, the usual motion, no kiosk',
+    same(PR.resolve(url(''), none), { kiosk: false, camera: 'overview', sound: false, hum: false, quality: 'auto', motion: 'auto' }), PR.resolve(url(''), none))
+  const kept = box({ 'opalworks.camera': 'tour', 'opalworks.sound': 'on', 'opalworks.hum': 'on', 'opalworks.quality': 'low', 'opalworks.motion': 'less' })
+  const mem = PR.storage(() => kept)
+  check('what was chosen last time comes back', same(PR.resolve(url('demo=1'), mem), { kiosk: false, camera: 'tour', sound: true, hum: true, quality: 'low', motion: 'less' }))
+  check('the URL wins over it', same(PR.resolve(url('camera=follow&sound=0&quality=high'), mem), { kiosk: false, camera: 'follow', sound: false, hum: true, quality: 'high', motion: 'less' }))
+  check('?sound=1 turns sound on; a value that makes no sense is ignored',
+    PR.resolve(url('sound=1'), none).sound === true && PR.resolve(url('sound'), none).sound === true && PR.resolve(url('camera=orbit&quality=ultra'), none).camera === 'overview' && PR.resolve(url('quality=ultra'), none).quality === 'auto')
+  check('a kiosk starts in Tour whatever was remembered, unless its link names a camera',
+    PR.resolve(url('kiosk=1'), PR.storage(() => box({ 'opalworks.camera': 'overview' }))).camera === 'tour' && PR.resolve(url('kiosk=1'), none).kiosk === true
+    && PR.resolve(url('kiosk=1&camera=overview'), none).camera === 'overview' && PR.resolve(url('kiosk=0'), none).kiosk === false)
+  check('a choice is remembered as the words that are read back', PR.remember(mem, 'sound', false) && PR.remember(mem, 'camera', 'follow') && kept.m.get('opalworks.sound') === 'off'
+    && PR.resolve(url(''), mem).sound === false && PR.resolve(url(''), mem).camera === 'follow')
+  const thrower = (how) => PR.storage(how === 'open' ? () => { throw new Error('SecurityError') } : () => ({ getItem() { throw new Error('denied') }, setItem() { throw new Error('QuotaExceededError') } }))
+  let threw = null
+  try { for (const how of ['open', 'use']) { const st = thrower(how); PR.resolve(url('kiosk=1'), st); if (PR.remember(st, 'camera', 'tour') !== false || st.get('camera') !== null) threw = 'pretended to work' } } catch (err) { threw = String(err) }
+  check('a localStorage that throws, on opening it or on using it, breaks nothing and is not remembered', threw === null, threw)
+  }
+
+  // ---- What just happened, in plain words -----------------------------------------------
+  {
+  const N = OW.news
+  const jobView = { num: '003', title: 'Add a subtract function', round: 2, flag: 'ready for PR', cause: { kind: 'rounds-exhausted', text: 'review rounds exhausted' } }
+  check('the spec\'s own examples', N.words({ type: 'gate-result', job: '003-x', result: 'PASS' }, jobView) === '003 passed the gate'
+    && N.words({ type: 'move', job: '003-x', from: 'review', to: 'needs-human' }, jobView) === '003 needs a human: review rounds exhausted')
+  const everyMove = Object.entries(T.transitions).flatMap(([from, tos]) => [...tos, 'merged'].map((to) => N.words({ type: 'move', job: '003-x', from, to }, jobView)))
+  check('a sentence for every move the factory makes, each starting with the job\'s number', everyMove.length > 20 && everyMove.every((x) => typeof x === 'string' && x.startsWith('003 ') || x.startsWith('003: ')) && !everyMove.some((x) => /undefined|null/.test(x)), everyMove)
+  check('rework says which round; feedback says so; a hand-off uses the card\'s flag',
+    N.words({ type: 'move', job: '003-x', from: 'review', to: 'build' }, jobView) === '003 sent back for changes: round 2' && N.words({ type: 'move', job: '003-x', from: 'gate', to: 'build' }, jobView) === '003 goes back to the bench: round 2'
+    && N.words({ type: 'move', job: '003-x', from: 'needs-human', to: 'build' }, jobView) === '003 is back at work, with feedback' && N.words({ type: 'move', job: '003-x', from: 'merging', to: 'handoff' }, jobView) === '003 is ready for PR')
+  check('an arrival, a return, a verdict (advisory or not), a failed gate',
+    N.words({ type: 'arrive', job: '003-x', stage: 'intake', returning: false }, jobView) === '003 arrived: Add a subtract function' && N.words({ type: 'arrive', job: '003-x', stage: 'intake', returning: true }, jobView) === '003 came back: a reopened ticket'
+    && N.words({ type: 'verdict', job: '003-x', reviewer: 'security', verdict: 'CHANGES', advisory: false }, jobView) === '003: the security reviewer wants changes'
+    && N.words({ type: 'verdict', job: '003-x', reviewer: 'db', verdict: 'PASS', advisory: true }, jobView) === '003: the db reviewer passed it (advisory)' && N.words({ type: 'gate-result', job: '003-x', result: 'FAIL' }, jobView) === '003 failed the gate')
+  check('a stage the page doesn\'t know is said, not hidden; a long title is cut; a job with no view still has its number',
+    N.words({ type: 'move', job: '003-x', from: 'build', to: 'teleporting' }, jobView).includes('teleporting') && N.words({ type: 'arrive', job: '004-y', stage: 'intake' }, { num: '004', title: 'x'.repeat(200) }).length < 80
+    && N.words({ type: 'gate-result', job: '009-z', result: 'PASS' }, undefined) === '009 passed the gate')
+  check('what needs no saying is not said: a cost, a new round, a decision the move tells of, a quiet leave',
+    ['coin', 'new-round', 'decision', 'leave'].every((type) => N.words({ type, job: '003-x' }, jobView) === null))
+  check('only a job that needs a human is urgent', N.urgent({ type: 'move', to: 'needs-human' }) && !N.urgent({ type: 'move', to: 'handoff' }) && !N.urgent({ type: 'gate-result', result: 'FAIL' }))
+  io = folder({ 'config.json': '{}' }); put(io, '001-s', 'build', { round: 1 }); put(io, '002-s', 'needs-human', { round: 3 })
+  io.files['jobs/002-s/decision.md'] = 'ESCALATE\n\n## Why\nReview rounds exhausted. Outstanding\n'
+  r = await io.store.poll()
+  check('a first look says how much is on the island and who waits for a person', N.summary(r.snapshot) === 'Opal Works: 2 jobs on the island, 1 running. 002 needs a human: review rounds exhausted', N.summary(r.snapshot))
+  check('an empty island says so', N.summary({ jobs: [], running: 0 }) === 'Opal Works: no jobs on the island')
+
+  // The announcer, on a clock a test can turn: one sentence every three seconds, never more.
+  const speaker = () => {
+    const said = [], timers = []; let t = 0
+    const a = N.createAnnouncer({ say: (x) => said.push([t, x]), now: () => t, later: (fn, ms) => timers.push([t + ms, fn]) })
+    const run = (until) => { for (;;) { timers.sort((x, y) => x[0] - y[0]); if (!timers.length || timers[0][0] > until) break; const [at, fn] = timers.shift(); t = at; fn() } t = until }
+    return { a, said, run, at: (ms) => { t = ms } }
+  }
+  let sp = speaker()
+  for (let i = 0; i < 5; i++) sp.a.push('e' + i)
+  sp.run(60000)
+  const paced = sp.said.slice(1).map((x, i) => x[0] - sp.said[i][0])
+  check('the announcer says the first thing at once and the rest three seconds apart, in order', same(sp.said.map((x) => x[1]), ['e0', 'e1', 'e2', 'e3', 'e4']) && sp.said[0][0] === 0 && paced.every((g) => g === T.hud.announceGapMs) && T.hud.announceGapMs >= 3000, sp.said)
+  sp.at(100000); sp.a.push('late')
+  check('after a quiet spell it speaks at once again', same(sp.said[sp.said.length - 1], [100000, 'late']))
+  sp = speaker()
+  sp.a.push('first')
+  for (let i = 0; i < 20; i++) sp.a.push('e' + i)
+  sp.a.push('003 needs a human', { urgent: true }); sp.a.push('004 needs a human', { urgent: true })
+  check('it never holds more than a few sentences', sp.a.size().waiting === T.hud.announceMax && sp.a.size().dropped === 16, sp.a.size())
+  sp.run(600000)
+  const heard = sp.said.map((x) => x[1])
+  check('a job that needs a human is said next, ahead of what was waiting, and is never the one given up', same(heard.slice(0, 3), ['first', '003 needs a human', '004 needs a human']), heard)
+  check('what was given up is counted, and said with the last', heard.length === 1 + T.hud.announceMax && heard[heard.length - 1] === 'e19. And 16 more changes' && sp.a.size().waiting === 0 && sp.a.size().dropped === 0, heard)
+  check('and still three seconds apart, however many came at once', sp.said.slice(1).every((x, i) => x[0] - sp.said[i][0] >= 3000))
+  const tk = N.createTicker()
+  for (let i = 0; i < 9; i++) tk.add('line ' + i, { urgent: i === 8, at: '09:0' + i })
+  check('the ticker keeps the last few, newest last', same(tk.list().map((l) => l.text), ['line 6', 'line 7', 'line 8']) && tk.list()[2].urgent && tk.list().length === T.hud.tickerLines)
+  }
+
+  // ---- Quality: what is given up when frames are short, and when it comes back -----------
+  {
+  const QL = OW.quality, QT = T.quality
+  const drive = (g, fpsAt, seconds, from = 0) => { const seen = []; for (let i = 1; i <= seconds; i++) seen.push(g.sample(fpsAt(i), from + i * 1000)); return seen }
+  let gov = QL.createGovernor()
+  check('frames that come on time change nothing', drive(gov, () => 60, 120).every((l) => l === 0) && gov.state().name === QT.levels[0].name)
+  let steps = drive(gov, () => 40, 60, 120000)
+  const order = steps.filter((l, i) => i === 0 || l !== steps[i - 1])
+  check('slow frames step down one level at a time, in the tables\' order, to the last', same(order, QT.levels.map((_, i) => i)) && gov.state().level === QT.levels.length - 1, order)
+  const firstStep = steps.indexOf(1) + 1
+  check('but not for one slow second: it waits to see whether it passes', firstStep * 1000 >= QT.downAfterMs && drive(QL.createGovernor(), (i) => (i % 3 ? 60 : 40), 60).every((l) => l === 0), firstStep)
+  check('under 30 frames a second it does not wait', drive(QL.createGovernor(), () => 20, 1)[0] === 1)
+  steps = drive(gov, () => 60, 400, 200000)
+  const up = steps.map((l, i) => (i && l !== steps[i - 1] ? i : -1)).filter((i) => i >= 0)
+  check('frames that come easily again bring it back, a level at a time, after a good while each', gov.state().level === 0 && up.length === QT.levels.length - 1
+    && up.slice(1).every((at, i) => (at - up[i]) * 1000 >= QT.upAfterMs) && steps.every((l, i) => !i || steps[i - 1] - l <= 1), up)
+  gov = QL.createGovernor(); drive(gov, () => 40, 6)
+  const before = gov.state().upAfterMs
+  drive(gov, () => 60, 40, 6000); drive(gov, () => 40, 6, 46000)
+  check('a step up that did not hold is waited for twice as long the next time', gov.state().upAfterMs === before * 2 && gov.state().upAfterMs <= QT.upAfterMaxMs, gov.state())
+  // A smaller canvas that costs more than it saves (no graphics card): undone, and not tried again.
+  gov = QL.createGovernor()
+  const firstSmaller = QT.levels.findIndex((l) => l.scale < 1)
+  steps = drive(gov, () => (gov.state().level >= firstSmaller ? 30 : 42), 120)
+  check('a step that made things worse is undone and not tried again', Math.max(...steps) === firstSmaller && gov.state().level === firstSmaller - 1 && gov.state().cap === firstSmaller - 1
+    && steps.slice(-30).every((l) => l === firstSmaller - 1), [Math.max(...steps), gov.state()])
+  gov = QL.createGovernor(); gov.calibrate(Array.from({ length: 30 }, (_, i) => 33.3 + (i % 5 === 0 ? 20 : 0)))
+  check('a screen that shows 30 frames a second is not held to 60', gov.state().refresh === 30 && gov.state().target === 30 && drive(gov, () => 30, 60).every((l) => l === 0), gov.state())
+  check('the screen\'s rate is read from frames that did no work, whatever the odd long one says',
+    QL.refreshOf(Array.from({ length: 30 }, (_, i) => (i % 4 ? 16.7 : 50))) === 60 && QL.refreshOf(Array(30).fill(6.94)) === 144 && QL.refreshOf([]) === 60 && QL.createGovernor().state().target === 60)
+  const fixed = (mode) => { const g = QL.createGovernor({ mode }); return [...new Set(drive(g, (i) => (i % 2 ? 5 : 60), 60))] }
+  check('?quality=high always draws everything; ?quality=low always the plain version', same(fixed('high'), [0]) && same(fixed('low'), [QT.low]) && QL.createGovernor({ mode: 'nonsense' }).state().mode === 'auto')
+  gov = QL.createGovernor(); drive(gov, () => 40, 2); gov.rest(2000)
+  check('frames that stopped (a hidden tab) are not held against it', drive(gov, () => 40, 2, 2000).every((l) => l === 0))
+  }
+
+  // ---- Sound, on a stand-in for the browser's AudioContext ---------------------------------
+  {
+  const AU = OW.audio, SD = T.sound
+  function fakeContext() {
+    const ctx = { currentTime: 0, state: 'suspended', sampleRate: 48000, destination: {}, nodes: [], gains: [], resumed: 0, suspended: 0 }
+    const param = (value = 0) => ({ value, events: [], setValueAtTime(v, t) { this.events.push(['set', v, t]) }, linearRampToValueAtTime(v, t) { this.events.push(['line', v, t]) },
+      exponentialRampToValueAtTime(v, t) { this.events.push(['exp', v, t]) }, cancelScheduledValues(t) { this.events.push(['cancel', t]) } })
+    const source = (kind) => { const n = { kind, type: null, frequency: param(), detune: param(), started: null, stopped: [], connect() {}, start(t) { this.started = t }, stop(t) { this.stopped.push(t) } }; ctx.nodes.push(n); return n }
+    ctx.createGain = () => { const g = { gain: param(1), connect() {} }; ctx.gains.push(g); return g }
+    ctx.createOscillator = () => source('osc')
+    ctx.createBufferSource = () => source('noise')
+    ctx.createBiquadFilter = () => ({ type: null, frequency: param(), connect() {} })
+    ctx.createBuffer = (ch, n) => ({ getChannelData: () => new Float32Array(n) })
+    ctx.resume = async () => { ctx.resumed++; ctx.state = 'running' }
+    ctx.suspend = async () => { ctx.suspended++; ctx.state = 'suspended' }
+    return ctx
+  }
+  const rig = (opts) => { const made = []; const a = AU.create({ make: () => { const c = fakeContext(); made.push(c); return c }, warn: () => {}, ...opts }); return { a, made } }
+  let { a: au, made } = rig()
+  check('sound is off until someone turns it on: nothing plays, and no AudioContext is made',
+    !au.state().enabled && au.play('stamp') === false && au.siren() === false && au.unlock() === false && made.length === 0)
+  au.set(true); au.hum(true)
+  check('turned on by a link or a remembered choice it still makes none, and plays nothing, before a click or a key',
+    au.state().enabled && !au.state().unlocked && made.length === 0 && au.play('stamp') === false && au.siren() === false && made.length === 0)
+  check('the first click or key unlocks it, once', au.unlock() === true && au.unlock() === true && made.length === 1 && made[0].resumed >= 1 && au.state().unlocked)
+  let cx = made[0]
+  check('the hum starts only then, and is very quiet', au.state().humming && Math.max(...cx.gains.flatMap((g) => g.gain.events.map((e) => (e[0] === 'line' ? e[1] : 0)))) <= SD.hum.gain + 1e-9)
+  au.hum(false)
+  check('and stops when it is not wanted', !au.state().humming)
+  const count = () => cx.nodes.length
+  let n0 = count()
+  check('a sound plays its notes and every one of them is stopped', au.play('jingle') === true && count() - n0 === 6
+    && cx.nodes.slice(n0).every((n) => n.started !== null && n.stopped.length === 1 && n.stopped[0] - n.started <= 0.7) && au.state().sounding === 1)
+  check('the same sound again within a moment is not played twice', au.play('jingle') === false && au.play('nonsense') === false)
+  cx.currentTime = 5; n0 = count()
+  const most = SD.maxVoices
+  let played = 0; for (let i = 0; i < 30; i++) if (au.play('chime', { delayMs: i * 200 })) played++
+  check('never more than a few sounds at once', played === most && au.state().sounding === most, played)
+  cx.currentTime = 60
+  check('and room again once they have ended', au.state().sounding === 0 && au.play('stamp') === true)
+  // The siren.
+  cx.currentTime = 100; n0 = count(); const g0 = cx.gains.length
+  check('the siren starts when asked, after the accident', au.siren({ delayMs: T.alarm.sirenDelayMs }) === true && au.state().siren)
+  const sirenNodes = cx.nodes.slice(n0), sirenGain = cx.gains[g0].gain.events
+  const starts = sirenNodes.map((n) => n.started), ends = sirenNodes.map((n) => n.stopped[0])
+  check('it is two voices and a slow sweep, eased in and out, never louder than the tables say',
+    sirenNodes.length === 3 && Math.max(...sirenGain.filter((e) => e[0] !== 'cancel').map((e) => e[1])) === SD.siren.gain && sirenGain[0][1] < 0.001 && sirenGain[sirenGain.length - 1][1] < 0.001, sirenGain)
+  check('and over six seconds after it starts, at the very most', starts.every((t) => Math.abs(t - 100 - T.alarm.sirenDelayMs / 1000) < 1e-9) && Math.max(...ends) - Math.min(...starts) <= 6.1
+    && Math.max(...ends) - Math.min(...starts) >= T.alarm.sirenMs / 1000 && AU.SIREN_MAX_MS === 6000, [starts, ends])
+  check('one siren at a time', au.siren() === false && au.siren({ short: true }) === false)
+  cx.currentTime = 103; au.quiet()
+  check('it can be cut short: the job was resolved, or the tab came back', !au.state().siren && sirenNodes.every((n) => Math.min(...n.stopped) <= 103.2))
+  cx.currentTime = 200; n0 = count()
+  check('an alarm that was already on gets the short one: under two seconds', au.siren({ short: true }) === true && Math.max(...cx.nodes.slice(n0).map((n) => n.stopped[0])) - 200 <= 2.05)
+  // Out of sight, and switched off.
+  au.hum(true); au.pause(true)
+  check('a hidden tab is silent: the siren and the hum stop, nothing plays, nothing queues', !au.state().siren && !au.state().humming && au.play('stamp') === false && au.siren() === false && cx.suspended === 1)
+  au.pause(false); await null; await null
+  check('and the hum is back when the tab is', au.state().humming && cx.state === 'running')
+  cx.currentTime = 300; au.siren(); au.set(false)
+  check('switched off, everything stops at once and stays stopped', !au.state().siren && !au.state().humming && au.play('stamp') === false && made.length === 1)
+  // A context the browser hasn't started yet (no click it accepts): nothing is scheduled to burst out later.
+  ;({ a: au, made } = rig({ make: () => { const c = fakeContext(); c.resume = () => new Promise(() => {}); made.push(c); return c } }))
+  au.set(true); au.hum(true)
+  let ready = 0
+  check('on a context that has not started, nothing is scheduled and nothing piles up',
+    au.unlock(() => { ready++ }) === true && au.play('stamp') === false && au.siren() === false && !au.state().humming && !au.state().running && made[0].nodes.length === 0 && ready === 0)
+  ;({ a: au, made } = rig())
+  au.set(true)
+  au.unlock(() => { ready++ }); await null; await null
+  check('once it is running, the caller is told, and can make the first sound', ready === 1 && au.state().running && au.play('chime') === true)
+  ;({ a: au, made } = rig({ make: () => { throw new Error('NotSupportedError') } }))
+  au.set(true)
+  check('a browser that refuses to make sound is survived, and says it has none', au.unlock() === false && au.play('stamp') === false && au.state().available === false)
+  check('a browser with no WebAudio at all too', AU.create({}).state().available === false && (() => { const x = AU.create({}); x.set(true); return x.unlock() === false && x.play('stamp') === false })())
+  check('every sound\'s length is its last note\'s end', AU.length(SD.sounds.jingle) === 1330 && Object.values(SD.sounds).every((v) => AU.length(v) > 0 && AU.length(v) <= 1500))
+  }
 })().catch((err) => { console.log('FAIL the logic checks ran to the end  [' + JSON.stringify(String(err && err.stack || err)) + ']') })
 """
 
@@ -686,8 +1013,8 @@ if node:
     for line in lines:
         name, _, detail = line[5:].partition("  [")
         check(name, line.startswith("PASS "), detail.rstrip("]"))
-    check("the logic checks ran", r.returncode == 0 and len(lines) > 70, (r.stdout + r.stderr)[-2000:])
+    check("the logic checks ran", r.returncode == 0 and len(lines) > 130, (r.stdout + r.stderr)[-2000:])
 else:
-    print("SKIP the page's logic checks (data, world state, crew, motion, demo): no node on PATH")
+    print("SKIP the page's logic checks (data, world state, crew, motion, demo, settings, words, quality, sound): no node on PATH")
 
 check.finish()

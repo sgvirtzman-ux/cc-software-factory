@@ -140,10 +140,10 @@ factory/
   lib/deliverables.py         files a job hands over instead of code: SQL scripts, data
   dashboard.html              Opal, the board
   world.html                  Opal Works, the same jobs as an island to watch (read-only)
-  world/                      its scripts: data, world state, the alarm, the art and the cast, the demo
+  world/                      its scripts: data, world state, the alarm, sound, settings, the art and the cast, the demo
   assets/                     Opal's mark and wordmark (SVG), favicon and bundled Inter font
 tools/safe-sqlcmd/            read-only SQL Server query helper that never prints credentials
-docs/assets/                  Opal logo lockups for this README (light and dark themes)
+docs/assets/                  Opal logo lockups for this README (light and dark themes); world/ has Opal Works screenshots
 examples/jobs/                finished jobs from a real run
 tests/                        end-to-end suites against fake Jira, gh and git hosts (python3 tests/run_all.py)
 INSTALL.md                    instructions for the installing agent
@@ -291,10 +291,31 @@ your network; `dashboard_port` in `config.json` changes the port. Opened
 straight from disk, the page can't read the jobs and says so. Each job is a card with its issue
 and PR, a row of gate and review chips per round, its risk, cost and
 time. Click a card to read every file the job wrote; each one opens with a
-short summary of what happened in that step.
+short summary of what happened in that step. The board's **World** link opens
+[Opal Works](#opal-works), the same jobs as an island to watch.
 
-The board's **World** link opens Opal Works (`world.html`), a second,
-read-only view of the same jobs, made to be watched: an island with a district
+Finished jobs don't pile up in Done forever. `done_compact_days` in
+`config.json` (default 3) shrinks a card to its top row, title and links that
+many days after the job ended, and `done_hide_days` (default 7) takes it off
+the board, with a count of hidden jobs at the foot of the column. Hiding only
+affects the board: the job's folder stays in `factory/jobs/` and its cost
+still counts in the total. Set either to `null` to turn it off. A rejected job
+never got built, so its card is compact from the start; click it to read why.
+
+To see the example jobs, copy `examples/jobs/` to `factory/jobs/` first. They
+ended in October 2026, so set `done_hide_days` to `null` to see the finished ones.
+
+Cost is the API-equivalent price of each job's agents, read from Claude Code's
+transcripts. On a subscription plan it shows where the spend goes, not what
+you're billed.
+
+### Opal Works
+
+![Opal Works: the island, with a job in every district](docs/assets/world/overview.jpg)
+
+The board's **World** link opens Opal Works, a second, read-only view of the
+same jobs, made to be watched; normally
+<http://127.0.0.1:8000/world.html>. It is an island with a district
 per stage, where each job is a product on the line and each agent is a robot
 who comes on shift when its stage starts. A code job is a crystal cut into a
 gem, with a facet lit for every stage it clears; a files job is a canister.
@@ -321,29 +342,56 @@ that is ready for a PR or a hand-off waits on its own pad with a courier and
 no alarm. If the page can't read the factory (the server stopped), the lights
 go down and a lantern says why; they come back when it can.
 
-**Tour** (bottom left, or `T`) lets the camera move in on whatever just
-happened and return to the overview; an escalation always takes it.
-`?camera=tour` starts that way. Add `?demo=1` to watch a scripted demo
-instead of your jobs: it plays every case in turn (`&seed=<n>` repeats a run,
-`&speed=<x>` runs it faster, `&at=<seconds>` starts it there,
-`&freeze=<seconds>` holds one moment still). `?debug=1` adds a panel that can
-force a demo job to any stage or cause, cut the power, and hold the demo's
-clock. Sound and a kiosk mode are still to come.
+**The cameras** are bottom left. **Map view** (`M`) is the whole island.
+**Tour** (`T`) moves in on whatever just happened and returns to the overview;
+an escalation always takes it. **Follow** (`F`) stays with one job: the one
+you opened or pointed at, or whichever moved last. `Esc` closes what is open,
+then goes back to the map.
 
-Finished jobs don't pile up in Done forever. `done_compact_days` in
-`config.json` (default 3) shrinks a card to its top row, title and links that
-many days after the job ended, and `done_hide_days` (default 7) takes it off
-the board, with a count of hidden jobs at the foot of the column. Hiding only
-affects the board: the job's folder stays in `factory/jobs/` and its cost
-still counts in the total. Set either to `null` to turn it off. A rejected job
-never got built, so its card is compact from the start; click it to read why.
+**Sound** is off until you turn it on (bottom right, or `S`), and silent until
+your first click or key press even then, so the siren can never sound on page
+load. Every sound is synthesized in the page, with no audio files: a stamp, the
+gate's chime and its buzz, a merge chime, a six-note jingle when a job sails,
+and the siren, which is quiet, lasts six seconds and then stops for as long as
+the job waits. A conveyor hum, quieter still, is a setting of its own.
 
-To see the example jobs, copy `examples/jobs/` to `factory/jobs/` first. They
-ended in October 2026, so set `done_hide_days` to `null` to see the finished ones.
+**Menu** (top right, or `?`) has the settings, a legend of every shape on the
+island, and the keys. No status is a color alone: a check is PASS, a wrench
+CHANGES, an X a failed gate, a dashed outline a reviewer on trial, and each
+cause of an escalation has its own sign. **Items** (`I`) lists every job with
+its stage, round, verdicts and cost, and works with no canvas at all. `Tab`
+walks the jobs on the island, then the controls; `Enter` opens the job in
+focus. What just happened runs along the foot of the page in plain words, and
+is read to a screen reader one sentence at a time, never faster than one every
+three seconds. If your system asks for reduced motion (or you tick **Less
+motion**), nothing shakes or bursts, the camera cuts instead of travelling and
+the crews stand at their posts; the page still says everything.
 
-Cost is the API-equivalent price of each job's agents, read from Claude Code's
-transcripts. On a subscription plan it shows where the spend goes, not what
-you're billed.
+The URL can set how the page opens, and wins over what was chosen last time
+(choices made on the page are remembered in the browser, never in
+`config.json`):
+
+| Parameter | What it does |
+| --- | --- |
+| `?demo=1` | A scripted demo instead of your jobs, with a DEMO tag: it plays every case in turn. `&seed=<n>` repeats a run, `&speed=<x>` runs it faster, `&at=<seconds>` starts it there, `&freeze=<seconds>` holds one moment still. |
+| `?kiosk=1` | A wall display: no status line, links or menu, the camera in Tour, the pointer and the controls hidden after three idle seconds, fullscreen on the first click. |
+| `?camera=overview\|tour\|follow` | The camera to start with. |
+| `?sound=1` | Sound on (still silent until the first click or key). |
+| `?quality=auto\|high\|low` | `auto`, the default, draws everything and gives up particles, then glow, then resolution when frames come slowly, and takes them back when it can. `high` always draws everything; `low` never draws glow and keeps particles few. |
+| `?debug=1` | A panel that can force a demo job to any stage or cause, play any event or sound, cut the power, hold the demo's clock, and show the frame rate, the quality level and the world's state. |
+
+For a wall TV: `world.html?kiosk=1`, or `world.html?kiosk=1&sound=1` if the
+room wants to hear the siren. Click the page once after it loads: that takes
+it fullscreen and, with sound on, is what lets the browser play it.
+
+More views: [the Menu and its legend](docs/assets/world/menu.jpg),
+[a live escalation, siren on](docs/assets/world/siren.jpg),
+[a job's panel with the Follow camera](docs/assets/world/follow.jpg),
+[a files job on the Hand-off Pad](docs/assets/world/handoff.jpg),
+[a stage the page doesn't know](docs/assets/world/unknown-stage.jpg),
+[the power out](docs/assets/world/outage.jpg),
+[the Items list](docs/assets/world/items.jpg) and
+[kiosk mode](docs/assets/world/kiosk.jpg).
 
 ## The example jobs
 

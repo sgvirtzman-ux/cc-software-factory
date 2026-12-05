@@ -309,6 +309,21 @@ bill. The orchestrator's own tokens aren't attributed to a job. The
 transcript format isn't a documented interface, so a Claude Code update could
 break this.
 
+**Two pages to look at it, and no new writers.** The board
+(`factory/dashboard.html`) is for running the factory; Opal Works
+(`factory/world.html`) is for watching it. Both are static pages, served on
+localhost by `factory/bin/dashboard`, that poll the files the factory already
+writes: the `jobs/` listing, each `job.json`, a round's files, `config.json`.
+Neither writes anything, and the factory writes nothing for them. There is no
+event log, so the world page works out what happened by comparing one poll
+with the last, and it draws only what the files can prove: a job's stage,
+round, gate result, verdicts and why it needs a human. It shows no backlog, no
+progress bar and nothing from before it was opened, because no file says so.
+What a viewer chooses (the camera, sound, quality) is kept in their browser,
+not in `config.json`, which is the factory's and protected. The page is drawn
+and its sounds are synthesized in code, with no build step, no library and no
+network, so it installs by copying files like everything else.
+
 ## Guardrails
 
 - Only issues labeled `factory` run, so the label is the trust boundary. On

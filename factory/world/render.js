@@ -22,7 +22,17 @@
    to a slow pulse for as long as the job waits. The timing of all of it is in
    alarm.js. When the factory can't be read the power goes out; when it can
    again, the lights come back left to right. The Tour camera moves in on
-   whatever just happened, and an escalation always takes it. */
+   whatever just happened, and an escalation always takes it; the Follow
+   camera stays with one job.
+
+   Asked for less motion (the system's setting, or the Menu's), nothing shakes,
+   bursts or travels: the camera cuts, the crew stand at their posts, and what
+   happened is said by the product's place, its seals, a still beacon and the
+   HUD. When frames come slowly the page gives things up in the order
+   quality.js steps through: particles, then glow, then resolution.
+
+   The renderer makes no sound. It says when a sound belongs (onSound), at the
+   moment the thing it goes with is seen. */
 (function (OW) {
   const T = OW.tables
   const TM = T.timing
@@ -60,13 +70,17 @@
 
   // create() -> the renderer, or null where a canvas can't be drawn on (the
   // page then shows the list instead).
-  function create({ canvas, layer, still = false, tour: touring = false, onHover, onOpen }) {
+  function create({ canvas, layer, still = false, reduced = false, camera = 'overview', quality = 'auto', onHover, onOpen, onSound = () => {} }) {
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
     const geo = OW.state.geometry()
     const queue = OW.motion.createQueue()
-    // Frozen for a screenshot, or asked for less motion: no ambient movement, no bursts.
-    const calm = still || Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    // Frozen for a screenshot, or asked for less motion: no ambient movement, no bursts, no travelling camera.
+    let calm = still || reduced
+    // What the page is drawing at: everything, or less of it to keep the frame rate (quality.js).
+    const governor = OW.quality.createGovernor({ mode: still ? 'high' : quality })
+    let q = governor.state()
+    const sound = (name, opts) => guard('a sound', () => onSound(name, opts))
     const sprites = new Map() // job -> its product on screen
     const actors = new Map() // crew key -> a robot on screen
     const people = new Map() // who -> a person on screen
@@ -75,9 +89,9 @@
     const incidents = new Map() // job -> a live escalation: when the poll saw it, why, and where on the floor
     const power = new Map() // district -> how much of its light the power gives it, floor..1
     const juice = { on: true, since: -Infinity, run: 1 } // the power: on, or out because the factory can't be read
-    const tour = { on: touring, shot: null } // the Tour camera, and what it is watching
+    const tour = { mode: camera, shot: null, follow: null } // the camera: overview, tour (and what it is watching) or follow (and whom)
     const look = { f: 1, cx: 0, cy: 0 } // the camera: how far in, and which point of the overview is mid-screen
-    const fps = { at: 0, frames: 0, value: 0 }
+    const fps = { at: 0, frames: 0, value: 0, work: 0, workMs: 0 } // frames a second, and the script's share of each
     let effects = []
     const particles = []
     const dimScene = document.createElement('canvas')
@@ -89,6 +103,7 @@
     let cam = home // where the camera is now
     let bakeScale = 1 // the scenery is baked this much larger than the screen, for the Tour camera to move in on
     let haze = 0 // the island's shift toward magenta while the siren is on
+    const wash = { canvas: document.createElement('canvas'), box: null } // that shift, drawn once at the overview's size
     let jolt = { x: 0, y: 0 } // the shake at the moment of an accident
     let size = { w: 0, h: 0, dpr: 1 }
     let pen = null
@@ -119,17 +134,18 @@
 
     function aim() {
       cam = { zoom: home.zoom * look.f, ox: (home.ox - look.cx) * look.f + size.w / 2 + jolt.x, oy: (home.oy - look.cy) * look.f + size.h / 2 + jolt.y }
-      pen = A.pen(ctx, cam, 1)
+      pen = A.pen(ctx, cam, 1, { glows: q.glow })
     }
 
     function fit() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      // Never more than two device pixels to one: past that it costs frames and shows nothing. Less, when frames are short.
+      const dpr = Math.min(window.devicePixelRatio || 1, 2) * q.scale
       const w = canvas.clientWidth
       const h = canvas.clientHeight
       size = { w, h, dpr }
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr)
       // Sharp when the Tour camera is in close, as far as memory allows. The overview alone is baked one to one.
-      bakeScale = tour.on ? clamp(Math.sqrt(TOUR.maxBakePixels / Math.max(1, w * h * dpr * dpr)), 1, TOUR.zoom) : 1
+      bakeScale = tour.mode !== 'overview' ? clamp(Math.sqrt(TOUR.maxBakePixels / Math.max(1, w * h * dpr * dpr)), 1, TOUR.zoom) : 1
       for (const c of [dimScene, litScene]) { c.width = Math.round(w * dpr * bakeScale); c.height = Math.round(h * dpr * bakeScale) }
       let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity]
       for (const p of geo.outline) {
@@ -149,24 +165,31 @@
       look.f = 1; look.cx = w / 2; look.cy = h / 2
       aim()
       sceneKey = null
+      wash.box = null
       place()
     }
 
     // The Tour camera: hold the overview; move in on what just happened; go back.
+    // The Follow camera: stay with one job, wherever it goes.
     // The view never leaves the overview's frame, so it never leaves the island.
     function stepCamera(now, dt) {
       const want = { f: 1, cx: size.w / 2, cy: size.h / 2 }
-      const shot = tour.on ? tour.shot : null
-      if (shot) {
-        const s = sprites.get(shot.job)
+      let s = null
+      if (tour.mode === 'tour' && tour.shot) {
+        const shot = tour.shot
+        s = sprites.get(shot.job)
         const busy = s && !s.leaving && (s.transit || s.ceremony || s.hold || s.wait || queue.state(s.id) !== null)
         if (busy) shot.until = Math.max(shot.until, now + TOUR.lingerMs)
-        if (!s || s.leaving || now >= shot.until) tour.shot = null
-        else {
-          const p = homePoint(s.x, s.y, s.z + 0.9)
-          const [hw, hh] = [size.w / (2 * TOUR.zoom), size.h / (2 * TOUR.zoom)]
-          want.f = TOUR.zoom; want.cx = clamp(p.x, hw, size.w - hw); want.cy = clamp(p.y, hh, size.h - hh)
-        }
+        if (!s || s.leaving || now >= shot.until) { tour.shot = null; s = null }
+      } else if (tour.mode === 'follow') {
+        s = sprites.get(tour.follow)
+        if (s && (s.leaving || s.wait)) s = null
+      }
+      if (s) {
+        // Asked for less motion, the camera looks at where the product belongs, not at it on its way: a cut, then stillness.
+        const p = calm ? homePoint(s.target.x, s.target.y, s.target.z + 0.9) : homePoint(s.x, s.y, s.z + 0.9)
+        const [hw, hh] = [size.w / (2 * TOUR.zoom), size.h / (2 * TOUR.zoom)]
+        want.f = TOUR.zoom; want.cx = clamp(p.x, hw, size.w - hw); want.cy = clamp(p.y, hh, size.h - hh)
       }
       // Asked for less motion: the camera cuts, it doesn't travel.
       const pull = calm ? 1 : 1 - Math.exp(-dt / TOUR.easeMs)
@@ -201,6 +224,12 @@
         const pts = o.polys[0]
         o.box = { x0: Math.min(...pts.map((p) => p.x)), x1: Math.max(...pts.map((p) => p.x)), y0: Math.min(...pts.map((p) => p.y)), y1: Math.max(...pts.map((p) => p.y)) }
       }
+      // A belt's moving dashes are clipped by the walls in front of it. Most belts have none: find the few that do, once.
+      for (const b of info.belts) {
+        const [p, r] = [homePoint(b.a.x, b.a.y, 0.025), homePoint(b.b.x, b.b.y, 0.025)]
+        b.box = { x0: Math.min(p.x, r.x) - 4, x1: Math.max(p.x, r.x) + 4, y0: Math.min(p.y, r.y) - 4, y1: Math.max(p.y, r.y) + 4 }
+        b.walls = info.occluders.filter((o) => o.box.x1 > b.box.x0 && o.box.x0 < b.box.x1 && o.box.y1 > b.box.y0 && o.box.y0 < b.box.y1).flatMap((o) => o.polys)
+      }
       for (const [id, hulls] of info.hulls) {
         const all = hulls.flat()
         info.hulls.set(id, { hulls, x0: Math.floor(Math.min(...all.map((p) => p.x))), y0: Math.floor(Math.min(...all.map((p) => p.y))), x1: Math.ceil(Math.max(...all.map((p) => p.x))), y1: Math.ceil(Math.max(...all.map((p) => p.y))) })
@@ -225,8 +254,11 @@
     }
 
     // A clip that leaves out these shapes of the baked scenery (walls, the tower), wherever the camera is.
-    function clipAround(polys) {
+    // `box` (in the overview's pixels) is all that will be drawn in: the clip is cut down to it first, so
+    // the mask the browser builds is the size of one product, not of the screen.
+    function clipAround(polys, box) {
       homeSpace()
+      if (box) { ctx.beginPath(); ctx.rect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0); ctx.clip() }
       ctx.beginPath()
       ctx.rect(-64, -64, size.w + 128, size.h + 128)
       for (const poly of polys) trace(ctx, poly)
@@ -235,13 +267,14 @@
     }
 
     // Draw something that may be behind a wall or the tower: the scenery clips it.
-    function occluded(x, y, at, reach, draw) {
+    // `reach` is how far from `at` it draws to either side and below, `up` how far above.
+    function occluded(x, y, at, reach, draw, up = reach * 2.6) {
       const h = toHome(at)
       const r = reach / look.f
       const hits = baked.occluders.filter((o) => o.behind(x, y) && h.x + r > o.box.x0 && h.x - r < o.box.x1 && h.y + r * 0.4 > o.box.y0 && h.y - r * 2 < o.box.y1)
       if (!hits.length) return draw()
       ctx.save()
-      clipAround(hits.flatMap((o) => o.polys))
+      clipAround(hits.flatMap((o) => o.polys), { x0: h.x - r * 1.6, x1: h.x + r * 1.6, y0: h.y - up / look.f, y1: h.y + r })
       draw()
       ctx.restore()
     }
@@ -250,7 +283,9 @@
 
     function emit(kind, x, y, z, n = 1) {
       if (calm) return
-      for (let i = 0; i < n && particles.length < TM.maxParticles; i++) {
+      // Fewer of them when frames are short: a share of each burst, and a smaller pool.
+      const count = Math.floor(n * q.particles + Math.random())
+      for (let i = 0; i < count && particles.length < TM.maxParticles * q.particles; i++) {
         const r = Math.random
         if (kind === 'spark') particles.push({ kind, x, y, z, vx: (r() - 0.5) * 1.6, vy: (r() - 0.5) * 1.6, vz: 1.2 + r() * 2.2, g: -4.5, life: 0, max: 0.45 + r() * 0.5, size: 1.2 + r() * 1.2, color: r() < 0.5 ? C.amber : mix(C.amber, C.white, 0.5) })
         else if (kind === 'ember') particles.push({ kind, x: x + (r() - 0.5) * 0.5, y: y + (r() - 0.5) * 0.3, z, vx: (r() - 0.5) * 0.25, vy: 0.2 + r() * 0.3, vz: 0.5 + r() * 0.7, g: 0, life: 0, max: 1.2 + r() * 1.3, size: 1 + r(), color: C.amber })
@@ -411,6 +446,8 @@
       // A job that merges stops at the quay: the crew gather round it, and it leaves by boat.
       const quay = item.to === 'merged' && plan.hops === 1 && !plan.snap && !calm ? names.indexOf('dock') : -1
       if (quay !== -1) names = names.slice(0, quay + 1)
+      // No gathering at the quay (less motion, or a merge seen late): the jingle goes with the move itself.
+      else if (item.to === 'merged') sound('jingle')
       const pts = names.map((n) => {
         const node = geo.nodes.get(n)
         const rail = n.startsWith('rail') && node.z ? node.z : 0
@@ -430,7 +467,7 @@
       // The rescue is part of the alarm: it keeps the alarm's time, whatever the product weighs.
       const ms = item.to === 'needs-human' && incidents.has(s.id) ? clamp(walk, AL.rescueMinMs, AL.rescueMaxMs) : walk
       s.wait = false
-      s.transit = { pts, at, total: at[at.length - 1], t0: now, ms, scale0: s.scale, snap: plan.snap, after: quay !== -1 ? 'merge' : null, cart, to: item.to }
+      s.transit = { pts, at, total: at[at.length - 1], t0: now, ms, scale0: s.scale, snap: plan.snap, after: quay !== -1 ? 'merge' : null, cart, to: item.to, lands: arriving && plan.hops === 1 }
     }
 
     // The rescue cart, left where it set its load down.
@@ -476,6 +513,7 @@
         ctx.restore()
       } })
       // The tap of the wrench, or the stamp: a ring where it lands.
+      sound(how === 'reject' ? 'stamp' : 'seal', { delayMs: acts[1] - 150 })
       effect({ t0: now + acts[1] - 150, ms: 800, draw: (f) => {
         const at = screen(sx, sy, s.z + 0.6)
         ctx.strokeStyle = alpha(how === 'reject' ? C.muted : C.text, 0.8 * (1 - f))
@@ -491,6 +529,7 @@
       const dock = world.docks.find((d) => d.repo === v.repo) || world.docks[0]
       const berth = { x: dock.x + 0.85, y: dock.y + 0.85 }
       s.ceremony = { t0: now, x: s.x, y: s.y, bx: berth.x, by: berth.y, dock }
+      sound('merge')
       const roles = [{ role: 'builder', prop: 'hammer', tier: T.crew.tiers.opus },
         ...v.reviewers.filter((r) => REVIEWER.has(r)).map((r) => ({ role: `reviewer-${r}`, prop: REVIEWER.get(r).prop, tier: OW.state.tier(v.models[r]) })),
         { role: 'approver', prop: 'stamp', tier: T.crew.tiers.opus }].slice(0, 8)
@@ -530,11 +569,12 @@
       const from = { x: c.bx, y: c.by }
       const to = geo.harbor.exit
       cues.boatsAway.set(c.dock.repo, performance.now() + TM.boatMs + 900)
+      sound('jingle')
       effect({ ms: TM.boatMs, plain: true, depth: (f) => from.x + from.y + (to.x + to.y - from.x - from.y) * ease(f) + 0.5, draw: (f) => {
         const e = ease(f)
         P.boat(pen, from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e, c.dock.color, Math.sin(amb * 2) * 1.2, 1 - clamp((f - 0.62) / 0.38, 0, 1), (g) => {
           g.scale(0.5, 0.5)
-          G.body(g, { ...cargo, t: amb, calm, selected: false, pulse: 0, carried: true })
+          G.body(g, { ...cargo, t: amb, calm, selected: false, pulse: 0, carried: true, glow: q.glow })
         })
       } })
     }
@@ -564,6 +604,7 @@
           s.transit = null
           queue.finish(s.id)
           if (tr.cart && tr.to !== 'rejected') cartLeaves(s)
+          if (tr.lands) sound('thunk') // a parcel, onto the sorting bench
           if (tr.after === 'merge') beginCeremony(s, now)
           else {
             s.jump = tr.snap
@@ -625,10 +666,11 @@
         ctx.translate(at.x, at.y)
         ctx.scale(k, k)
         if (stuck) ctx.rotate(0.1 * stuck * Math.sin(((now - inc.t0) / 1000) * 1.5 * Math.PI * 2))
-        G.body(ctx, { view: s.view, facets: s.target.facets, raw: s.target.raw, t: amb, phase: s.phase, calm, selected: selected === s.id, pulse: calm ? 0.5 : 0.5 + 0.5 * Math.sin((amb * 1000 / TM.pulseMs) * Math.PI * 2), patchPop: since(s.pops.patch, 600), carried: Boolean(s.carried), blink: calm ? 1 : 0.5 + 0.5 * Math.cos((now / 1000) * AL.keyBlinkHz * Math.PI * 2) })
+        G.body(ctx, { view: s.view, facets: s.target.facets, raw: s.target.raw, t: amb, phase: s.phase, calm, selected: selected === s.id, pulse: calm ? 0.5 : 0.5 + 0.5 * Math.sin((amb * 1000 / TM.pulseMs) * Math.PI * 2), patchPop: since(s.pops.patch, 600), carried: Boolean(s.carried), blink: calm ? 1 : 0.5 + 0.5 * Math.cos((now / 1000) * AL.keyBlinkHz * Math.PI * 2), glow: q.glow })
         ctx.restore()
       }
-      occluded(s.x, s.y, at, 60 * k, draw)
+      // Hanging from the rail or the crane it reaches a long way up.
+      occluded(s.x, s.y, at, 60 * k, draw, Math.max(156 * k, s.carried ? 4.4 * UP * cam.zoom : 0))
     }
 
     function drawOverlay(s) {
@@ -653,7 +695,9 @@
         let a = actors.get(key)
         if (!a) {
           const h = hatchOf(m.district)
-          a = { key, m, recipe: K.recipe(m.seed), x: animate ? h.x : m.x, y: animate ? h.y : m.y, alpha: animate ? 0 : 1, state: animate ? 'enter' : 'work', glyph: null, until: 0, lookUntil: 0, lookAt: null, born: now }
+          // Asked for less motion, a robot is simply at its post: it fades in there, and nobody walks.
+          const walks = animate && !calm
+          a = { key, m, recipe: K.recipe(m.seed), x: walks ? h.x : m.x, y: walks ? h.y : m.y, alpha: animate ? 0 : 1, state: walks ? 'enter' : 'work', glyph: null, until: 0, lookUntil: 0, lookAt: null, born: now }
           actors.set(key, a)
         }
         a.m = m
@@ -682,12 +726,21 @@
         const leaving = a.state === 'leave'
         if (a.state === 'salute') { if (now >= a.until) a.state = 'leave'; continue }
         if (a.state === 'freeze') { if (now >= a.until) { a.state = 'leave'; a.glyph = null }; a.moving = false; continue }
+        const fade = dt / TM.crewFadeMs
+        if (calm) {
+          // Less motion: at its post, or fading out where it stood.
+          a.moving = false
+          if (leaving) { a.alpha = Math.max(0, a.alpha - fade); if (a.alpha === 0) actors.delete(a.key); continue }
+          a.x = a.m.x; a.y = a.m.y
+          a.alpha = Math.min(1, a.alpha + fade)
+          a.state = 'work'
+          continue
+        }
         const goal = leaving ? hatchOf(a.m.district) : a.m
         const [dx, dy] = [goal.x - a.x, goal.y - a.y]
         const dist = Math.hypot(dx, dy)
         a.moving = dist > 0.03
         if (a.moving) { const stride = Math.min(dist, walk); a.x += (dx / dist) * stride; a.y += (dy / dist) * stride; a.heading = dx - dy }
-        const fade = dt / TM.crewFadeMs
         if (leaving) {
           if (dist < 0.9) a.alpha = Math.max(0, a.alpha - fade)
           if (a.alpha === 0 || !a.moving) actors.delete(a.key)
@@ -770,8 +823,10 @@
     // and the rescue follow on the alarm's clock.
     function escalate(e, now) {
       const s = sprites.get(e.job)
+      if (!s || s.leaving) return
+      sound('alarm')
       // Asked for less motion: no shake, no bursts. The settled alarm says it all.
-      if (!s || s.leaving || s.wait || calm) return
+      if (s.wait || calm) return
       if (queue.state(s.id) === 'active') queue.finish(s.id)
       s.transit = null; s.ceremony = null; s.hold = null; s.jump = false
       const kind = s.view.cause ? s.view.cause.kind : 'unknown'
@@ -802,22 +857,44 @@
       } })
     }
 
+    // The wash toward magenta covers most of the screen. Shading it afresh every
+    // frame is the one thing here a machine without a graphics card can't keep
+    // up with, so it is drawn once, at the overview's size, and laid down from
+    // that: pixel for pixel, unless the camera has moved in.
+    function bakeWash() {
+      const centre = OW.state.toTile(T.island.at[0], T.island.at[1])
+      const c = homePoint(centre.x, centre.y)
+      const r = T.island.radius[0] * HALF_W * 2 * home.zoom * 1.12
+      // On whole device pixels, as far as memory allows: past a 4K screen's worth it is stretched.
+      const px = Math.min(size.dpr, Math.sqrt(TOUR.maxBakePixels / Math.max(1, r * 2 * r * 1.24)))
+      const [w, h] = [Math.max(1, Math.ceil(r * 2 * px)), Math.max(1, Math.ceil(r * 1.24 * px))]
+      wash.canvas.width = w; wash.canvas.height = h
+      const g = wash.canvas.getContext('2d')
+      g.setTransform(w / 2, 0, 0, h / 2, w / 2, h / 2)
+      const light = g.createRadialGradient(0, 0, 0, 0, 0, 1)
+      light.addColorStop(0, alpha(C.magenta, 1)); light.addColorStop(0.62, alpha(C.magenta, 0.7)); light.addColorStop(1, alpha(C.magenta, 0))
+      g.fillStyle = light
+      g.fillRect(-1, -1, 2, 2)
+      const x = Math.round((c.x - r) * size.dpr) / size.dpr
+      const y = Math.round((c.y - r * 0.62) * size.dpr) / size.dpr
+      wash.box = { x, y, w: w / px, h: h / px }
+    }
+
     // The siren's light, over the island: a wash toward magenta that comes up
     // gently, and one cone of light turning slowly about the Alarm Bay's beacon.
     // Nothing here covers the screen and changes fast. See alarm.js for the limits.
     function drawAlarm(now) {
       const loud = sirenNow(now)
-      const centre = OW.state.toTile(T.island.at[0], T.island.at[1])
-      if (haze > 0.002) {
-        const c = screen(centre.x, centre.y)
-        const r = T.island.radius[0] * HALF_W * 2 * cam.zoom * 1.12
-        ctx.save()
-        ctx.translate(c.x, c.y); ctx.scale(1, 0.62)
-        const wash = ctx.createRadialGradient(0, 0, 0, 0, 0, r)
-        wash.addColorStop(0, alpha(C.magenta, haze)); wash.addColorStop(0.62, alpha(C.magenta, haze * 0.7)); wash.addColorStop(1, alpha(C.magenta, 0))
-        ctx.fillStyle = wash
-        ctx.fillRect(-r, -r, r * 2, r * 2)
-        ctx.restore()
+      // The wash is the first of the siren's light to go when frames are short; the cone and the lamps still say it.
+      if (haze > 0.002 && q.glow) {
+        if (!wash.box) bakeWash()
+        homeSpace()
+        ctx.globalAlpha = haze
+        ctx.imageSmoothingEnabled = false // a soft gradient: nothing to smooth, and smoothing is what costs
+        ctx.drawImage(wash.canvas, wash.box.x, wash.box.y, wash.box.w, wash.box.h)
+        ctx.imageSmoothingEnabled = true
+        ctx.globalAlpha = 1
+        screenSpace()
       }
       const lamp = baked.fixtures.alarm ? baked.fixtures.alarm.beacon : null
       if (loud > 0.01 && lamp && !calm) {
@@ -1021,22 +1098,22 @@
 
     function drawGround() {
       // The belts move at a walking pace, even when empty.
-      ctx.save()
-      clipAround(baked.occluders.flatMap((o) => o.polys))
       const now = performance.now()
-      pen.floor(0.025, (g) => {
+      const run = (b) => pen.floor(0.025, (g) => {
         g.lineCap = 'round'
         g.lineWidth = 0.09
         g.strokeStyle = alpha(mix(C.blue, C.white, 0.35), 0.75)
         g.setLineDash([0.16, 0.62])
-        for (const b of baked.belts) {
-          const back = (reverse.get(b.edge) || 0) > now
-          g.lineDashOffset = -amb * 0.9 * (back ? -1 : 1)
-          g.beginPath(); g.moveTo(b.a.x, b.a.y); g.lineTo(b.b.x, b.b.y); g.stroke()
-        }
-        g.setLineDash([])
+        g.lineDashOffset = -amb * 0.9 * ((reverse.get(b.edge) || 0) > now ? -1 : 1)
+        g.beginPath(); g.moveTo(b.a.x, b.a.y); g.lineTo(b.b.x, b.b.y); g.stroke()
       })
-      ctx.restore()
+      for (const b of baked.belts) {
+        if (!b.walls.length) { run(b); continue }
+        ctx.save()
+        clipAround(b.walls, b.box)
+        run(b)
+        ctx.restore()
+      }
       // Glints on the water.
       ctx.save()
       ctx.lineCap = 'round'
@@ -1153,16 +1230,29 @@
     function frame(now) {
       raf = 0
       if (!world) return
+      const began = performance.now()
+      // A long gap means frames were stopped (a window out of sight): the rate across it says nothing.
+      if (now - lastFrame > 1000) { governor.rest(now); fps.at = now; fps.frames = 0; fps.work = 0 }
       const dt = clamp(now - lastFrame, 0, 100)
       lastFrame = now
       fps.frames++
-      if (now - fps.at >= 1000) { fps.value = Math.round((fps.frames * 1000) / (now - fps.at)); fps.at = now; fps.frames = 0 }
+      if (now - fps.at >= 1000) {
+        fps.value = Math.round((fps.frames * 1000) / (now - fps.at))
+        fps.workMs = fps.work / fps.frames
+        fps.at = now; fps.frames = 0; fps.work = 0
+        // Once a second: are frames coming fast enough to go on drawing all of this?
+        if (!still && governor.sample(fps.value, now) !== q.level) retune()
+      }
       stepPower(now, dt, false)
       // Ambient time: what loops and breathes runs on it, and it stops when the power does.
       if (!calm) amb += (dt / 1000) * juice.run
       for (const [id, inc] of incidents) {
         const s = sprites.get(id)
-        if (now - inc.t0 >= ALARM.totalMs || !s || s.leaving || s.target.station !== 'needs-human') incidents.delete(id)
+        const over = now - inc.t0 >= ALARM.totalMs
+        if (!over && !(!s || s.leaving || s.target.station !== 'needs-human')) continue
+        incidents.delete(id)
+        // Resolved while its siren was still on: the siren stops with it.
+        if (!over && !incidents.size) sound('quiet')
       }
       haze = calm ? 0 : ALARM.ambient(haze, sirenNow(now), dt)
       const { started, skipped } = queue.tick(now)
@@ -1181,7 +1271,16 @@
       stepParticles(dt)
       draw(now)
       place()
+      fps.work += performance.now() - began
       schedule()
+    }
+
+    // The governor moved a level (or someone chose another quality): draw at it from now on.
+    function retune() {
+      const before = q
+      q = governor.state()
+      if (particles.length > TM.maxParticles * q.particles) particles.length = Math.floor(TM.maxParticles * q.particles)
+      if (q.scale !== before.scale) { fit(); if (world) { draw(performance.now()); place() } } else aim()
     }
 
     // Frames only while the tab can be seen.
@@ -1193,6 +1292,10 @@
       queue.clear()
       effects = []
       particles.length = 0
+      sound('quiet')
+      // Frames stopped while the tab was away: the rate measured before then says nothing about now.
+      governor.rest(performance.now())
+      fps.at = performance.now(); fps.frames = 0; fps.work = 0
       // No replay: an alarm that is already on is shown settled, with no accident and no siren.
       incidents.clear()
       haze = 0
@@ -1222,6 +1325,7 @@
     function cue(e, s, now) {
       const v = s.view
       if (e.type === 'gate-result') {
+        sound(e.result === 'PASS' ? 'chime' : 'buzz')
         if (e.result === 'PASS') { cues.gatePass = now; cues.gateFail = -Infinity } else {
           // The arch buzzes, an X flashes on the product and the belt runs backward. No siren: this is a round, not an alarm.
           cues.gateFail = now; cues.gatePass = -Infinity
@@ -1238,6 +1342,7 @@
         s.pops.seal = { name: 'gate', at: now }
       } else if (e.type === 'verdict') {
         s.pops.seal = { name: e.reviewer, at: now }
+        sound('seal')
         const ring = world.rings.find((r) => r.job === e.job)
         const st = ring && ring.stations.find((x) => x.name === e.reviewer)
         const z = geo.districts.get('lens').lift
@@ -1247,6 +1352,7 @@
         if (e.decision !== 'APPROVE') return
         cues.slam = now
         cues.slamColor = C.pass
+        sound('stamp', { delayMs: TM.stampMs * 0.22 })
         const press = baked && baked.fixtures.tower ? baked.fixtures.tower.press : s
         cues.approved = now
         ring(press.x, press.y, geo.districts.get('tower').lift + 0.25, C.pass, 1000)
@@ -1257,6 +1363,7 @@
       } else if (e.type === 'move') {
         if (e.from === 'intake' && e.to === 'spec') {
           // Accepted: the stamp lands. An issue that spans repos sheds a parcel for each other one.
+          sound('stamp')
           ring(s.x, s.y, s.z, C.pass)
           v.splitColors.slice(0, 3).forEach((color, i) => {
             const [x0, y0] = [s.x, s.y]
@@ -1268,6 +1375,7 @@
             } })
           })
         }
+        if (e.to === 'delivered') sound('merge')
         const shelf = { x: s.x, y: s.y, z: s.z + 1 }
         if (e.to === 'needs-info') letter(shelf, authorAt())
         if (e.from === 'needs-info' && e.to === 'intake') letter(authorAt(), shelf)
@@ -1302,7 +1410,7 @@
       for (const e of events) {
         const s = sprites.get(e.job)
         if (!s || s.leaving) continue
-        if (tour.on) tour.shot = ALARM.shot(tour.shot, e, now)
+        if (tour.mode === 'tour') tour.shot = ALARM.shot(tour.shot, e, now)
         if (e.type === 'arrive' && e.stage === 'intake') {
           // Off stage until its turn to come down the tube (or off the return truck).
           s.wait = true
@@ -1330,33 +1438,72 @@
     }
     fit()
 
-    // The Tour camera on or off. The scenery is baked again: larger for the Tour, one to one without.
-    function setTour(on) {
-      if (tour.on === on) return
-      tour.on = on
+    // The camera: overview, tour or follow. The scenery is baked again: larger for a camera that moves in, one to one without.
+    function setMode(mode) {
+      if (tour.mode === mode) return
+      const moved = tour.mode !== 'overview'
+      tour.mode = mode
       tour.shot = null
-      fit()
+      if (moved !== (mode !== 'overview')) fit()
       schedule()
     }
+
+    // Less motion, or the usual amount. Either way the island is put as it stands now: nothing half-played is left over.
+    function setMotion(less) {
+      const next = still || less === true
+      if (calm === next) return
+      calm = next
+      if (world) snap()
+      schedule()
+    }
+
+    function setQuality(mode) {
+      governor.set(mode)
+      retune()
+      schedule()
+    }
+
+    // What the screen can do: a few frames that draw nothing, timed, before the governor judges any that do.
+    function calibrate() {
+      const gaps = []
+      let last = 0
+      const tick = (t) => {
+        if (last) gaps.push(t - last)
+        last = t
+        if (gaps.length < T.quality.calibrateFrames) requestAnimationFrame(tick)
+        else governor.calibrate(gaps)
+      }
+      if (!document.hidden) requestAnimationFrame(tick)
+      else document.addEventListener('visibilitychange', () => requestAnimationFrame(tick), { once: true })
+    }
+    if (!still) calibrate()
 
     return {
       update, snap, select,
       power: setPower,
-      tour: setTour,
+      mode: setMode,
+      // Whom the Follow camera stays with (null: nobody, so it holds the overview).
+      follow(id) { tour.follow = id; schedule() },
+      motion: setMotion,
+      quality: setQuality,
       // For the debug panel, and for checking the page by hand.
       camera: () => ({ ...cam }),
       inspect: () => ({
-        zoom: cam.zoom, calm, fps: fps.value,
+        zoom: cam.zoom, calm, fps: fps.value, frameMs: fps.workMs,
         look: { ...look }, bakeScale,
-        tour: { on: tour.on, shot: tour.shot ? { ...tour.shot } : null },
+        quality: governor.state(),
+        canvas: { width: canvas.width, height: canvas.height, dpr: size.dpr },
+        tour: { on: tour.mode === 'tour', mode: tour.mode, follow: tour.follow, shot: tour.shot ? { ...tour.shot } : null },
         power: { on: juice.on, run: juice.run, districts: Object.fromEntries(power) },
         alarm: { siren: sirenNow(performance.now()), haze, waiting: world ? world.alarm.waiting.length : 0, incidents: [...incidents].map(([job, inc]) => ({ job, kind: inc.kind, ms: performance.now() - inc.t0, phase: ALARM.phase(performance.now() - inc.t0), district: inc.site.district })) },
         queue: queue.size(),
         sprites: [...sprites.values()].map((s) => ({ id: s.id, x: s.x, y: s.y, z: s.z, alpha: s.alpha, moving: s.transit !== null, held: s.hold !== null, cart: Boolean(s.transit && s.transit.cart), ceremony: s.ceremony !== null, target: { x: s.target.x, y: s.target.y }, station: s.target.station })),
-        crew: [...actors.values()].map((a) => ({ key: a.key, role: a.m.role, state: a.state, x: a.x, y: a.y, alpha: a.alpha })),
+        crew: [...actors.values()].map((a) => ({ key: a.key, role: a.m.role, state: a.state, x: a.x, y: a.y, alpha: a.alpha, moving: Boolean(a.moving) })),
         people: [...people.keys()],
         lights: Object.fromEntries(lights),
         effects: effects.length, particles: particles.length,
+        // Everything that could grow, and what stops it.
+        pools: { particles: [particles.length, Math.floor(TM.maxParticles * q.particles)], effects: [effects.length, TM.maxEffects], crew: [actors.size, T.crew.max], buttons: layer.childElementCount },
       }),
     }
   }

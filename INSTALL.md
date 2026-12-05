@@ -132,6 +132,10 @@ factory/world/data.js
 factory/world/state.js
 factory/world/motion.js
 factory/world/alarm.js
+factory/world/quality.js
+factory/world/prefs.js
+factory/world/news.js
+factory/world/audio.js
 factory/world/demo.js
 factory/world/art.js
 factory/world/goods.js

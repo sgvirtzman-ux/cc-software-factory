@@ -11,6 +11,12 @@
    matter (nothing flashes more than three times a second, no full-screen light
    changes by more than a tenth in a frame).
 
+   `sound` is every sound the page can make, as notes: audio.js only plays what
+   is written here, so the tests can hold the siren to six seconds and the rest
+   to a quiet level without a speaker. `quality` is what the page gives up, and
+   in which order, when the frame rate drops. `hud` is how often the page
+   speaks and how long the kiosk waits before it hides the pointer.
+
    Layout is in map units: u runs across the screen in tile widths, v down it in
    tile heights. state.js turns them into isometric tile coordinates. A station's
    `area`, a bay's `slots` and a crew member's `at` are fractions of the
@@ -225,6 +231,76 @@
     "power": { "floor": 0.15, "fadeMs": 1200, "recoverMs": 1500, "riseMs": 500, "veil": 0.5 },
 
     "tour": { "zoom": 1.55, "easeMs": 420, "shotMs": 5200, "lingerMs": 1200, "maxBakePixels": 9000000 },
+
+    "hud": { "announceGapMs": 3000, "announceMax": 6, "tickerLines": 3, "idleMs": 3000 },
+
+    "quality": {
+      "levels": [
+        { "name": "full detail", "particles": 1, "glow": true, "scale": 1 },
+        { "name": "fewer particles", "particles": 0.5, "glow": true, "scale": 1 },
+        { "name": "fewest particles", "particles": 0.2, "glow": true, "scale": 1 },
+        { "name": "no glow", "particles": 0.2, "glow": false, "scale": 1 },
+        { "name": "three-quarter resolution", "particles": 0.2, "glow": false, "scale": 0.75 },
+        { "name": "half resolution", "particles": 0.2, "glow": false, "scale": 0.5 }
+      ],
+      "low": 3,
+      "targetFps": 60,
+      "floorFps": 30,
+      "downShare": 0.8,
+      "upShare": 0.95,
+      "downAfterMs": 3000,
+      "upAfterMs": 30000,
+      "upAfterMaxMs": 600000,
+      "regretMs": 20000,
+      "settleMs": 2000,
+      "judgeSamples": 3,
+      "worseShare": 0.95,
+      "calibrateFrames": 30
+    },
+
+    "sound": {
+      "master": 0.5,
+      "maxVoices": 8,
+      "minGapMs": 90,
+      "shortSirenMs": 1800,
+      "siren": { "wave": "triangle", "low": 466, "high": 622, "sweepHz": 0.5, "detune": 6, "gain": 0.07 },
+      "hum": { "wave": "sine", "freqs": [55, 82.5], "wobbleHz": 0.2, "gain": 0.012 },
+      "sounds": {
+        "thunk": [
+          { "wave": "sine", "freq": [150, 55], "ms": 150, "gain": 0.3 },
+          { "noise": true, "lowpass": 900, "ms": 60, "gain": 0.1 }
+        ],
+        "stamp": [
+          { "wave": "sine", "freq": [190, 70], "ms": 120, "gain": 0.32 },
+          { "noise": true, "lowpass": 1800, "ms": 45, "gain": 0.14 }
+        ],
+        "seal": [
+          { "wave": "triangle", "freq": [660, 620], "ms": 80, "gain": 0.12 },
+          { "wave": "sine", "freq": 1320, "ms": 45, "gain": 0.05 }
+        ],
+        "chime": [
+          { "wave": "sine", "freq": 783.99, "ms": 420, "gain": 0.16 },
+          { "wave": "sine", "freq": 1174.66, "at": 110, "ms": 520, "gain": 0.14 }
+        ],
+        "buzz": [
+          { "wave": "triangle", "freq": [104, 98], "ms": 320, "gain": 0.2 },
+          { "wave": "sawtooth", "freq": 98, "ms": 320, "gain": 0.04 }
+        ],
+        "merge": [
+          { "wave": "sine", "freq": 493.88, "ms": 480, "gain": 0.13 },
+          { "wave": "sine", "freq": 739.99, "at": 120, "ms": 480, "gain": 0.13 },
+          { "wave": "sine", "freq": 987.77, "at": 240, "ms": 640, "gain": 0.12 }
+        ],
+        "jingle": [
+          { "wave": "triangle", "freq": 440, "ms": 170, "gain": 0.13 },
+          { "wave": "triangle", "freq": 587.33, "at": 130, "ms": 170, "gain": 0.13 },
+          { "wave": "triangle", "freq": 493.88, "at": 260, "ms": 230, "gain": 0.13 },
+          { "wave": "triangle", "freq": 739.99, "at": 430, "ms": 170, "gain": 0.13 },
+          { "wave": "triangle", "freq": 659.25, "at": 560, "ms": 170, "gain": 0.13 },
+          { "wave": "triangle", "freq": 880, "at": 690, "ms": 640, "gain": 0.13 }
+        ]
+      }
+    },
 
     "demo": {
       "startSeconds": 330,

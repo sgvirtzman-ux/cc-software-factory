@@ -477,6 +477,6 @@
   OW.data = {
     createStore, diff, normalize, readConfig, defaultConfig, hashColor, repoColor,
     verdictOf, header, section, escalationCause, elapsed, firstLine,
-    SHORT, STAGES, DONE, LIVE,
+    SHORT, STAGES, DONE, LIVE, CAUSES,
   }
 })(globalThis.OpalWorks = globalThis.OpalWorks || {})
