@@ -7,7 +7,8 @@
 
    Every control is a real button, link or input, so Tab reaches it and a
    visible ring shows where the keyboard is. The keys: M map view, F follow,
-   T tour, S sound, I the list, ? the menu, Esc to close and go back. What just
+   T tour, + and - to zoom, the arrows to move the view, S sound, I the list,
+   ? the menu, Esc to close and go back to the whole island. What just
    happened is also said through a polite live region, no faster than one
    sentence every three seconds (news.js). No status is a color alone.
 
@@ -142,7 +143,7 @@
   const typing = (t) => t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName || '')
     || (t.tagName === 'INPUT' && !['checkbox', 'radio', 'button'].includes(t.type))
 
-  function create({ demo, alerts: alertsAt = 'open', onOpen, onClose, onHover, onCamera, onSound, onSetting }) {
+  function create({ demo, alerts: alertsAt = 'open', free = false, held = () => false, onOpen, onClose, onHover, onCamera, onZoom = () => {}, onPan = () => {}, onSound, onSetting }) {
     let trayOpen = false
     let folded = alertsAt === 'collapsed' // the tiles under "n jobs need a human" are folded away
     let trayOf = null // the district the list is narrowed to: { id, name }, or null for every job
@@ -466,12 +467,17 @@
       if (key === 's') return onSound(!soundOn)
       if (key === 'i') return tray(!trayOpen, { focus: true })
       if (key === '?') return menu(!menuOpen, { focus: true })
+      // + and -: the camera by hand, closer and further. The arrows move its view, except where they are
+      // already someone's: a group of radios, and the parts of the HUD that scroll.
+      if (free && (key === '+' || key === '=' || key === '-')) { e.preventDefault(); return onZoom(key === '-' ? -1 : 1) }
+      const step = key === 'ArrowLeft' ? [-1, 0] : key === 'ArrowRight' ? [1, 0] : key === 'ArrowUp' ? [0, -1] : key === 'ArrowDown' ? [0, 1] : null
+      if (free && step && e.target.type !== 'radio' && !(e.target.closest && e.target.closest('#menu, #items, #panel, #alerts'))) { e.preventDefault(); return onPan(step[0], step[1]) }
       if (key !== 'Escape') return
-      // Close what is open, one thing at a time; with nothing open, back to the map.
+      // Close what is open, one thing at a time; with nothing open, back to the map: the whole island.
       if (panelFor) onClose()
       else if (menuOpen) menu(false)
       else if (trayOpen) { tray(false); $('items-toggle').focus() }
-      else if (camera !== 'overview') onCamera('overview')
+      else if (camera !== 'overview' || held()) onCamera('overview')
     })
 
     return {

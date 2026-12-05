@@ -24,7 +24,11 @@ at most), the settings (the URL wins over what was remembered, and a
 localStorage that throws breaks nothing), the kiosk, what the page gives up
 when frames are short and in which order, the pools that are capped, and
 accessibility: the HUD's text contrast, focus rings, the keys, less motion,
-and an announcer that speaks no faster than once every three seconds."""
+and an announcer that speaks no faster than once every three seconds.
+
+The camera moved by hand (camera.js, and `free` in tables.js) is held to its
+limits too: how close it goes against the Tour camera, a bake that is large
+enough for it, and, with node, a view that never leaves the overview's frame."""
 import ast, json, os, re, shutil, socket, subprocess, sys, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from support import BASE_ENV, REPO, Checks
@@ -310,6 +314,34 @@ check("the kiosk starts in Tour, and asks for fullscreen from a click", "kiosk ?
       and re.search(r"addEventListener\('click', \(\) => \{[^}]*requestFullscreen", main_src, re.S) is not None)
 check("the DEMO tag stays in the kiosk", ".kiosk .demo-tag" not in page and ".kiosk #demo-tag" not in page)
 
+# ---- The camera moved by hand: its numbers, its bake, its touch ---------------------------
+free_t, tour_t = tables["free"], tables["tour"]
+number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
+check("the camera moved by hand has its numbers in the tables, beside the Tour camera's",
+      all(number(free_t.get(k)) for k in ("maxZoom", "wheelRate", "keyZoom", "panPx", "dragPx", "doubleTapMs"))
+      and re.search(r'"tour": \{[^}]*\},\s*"free": \{', sources["world/tables.js"]) is not None, free_t)
+check("it goes as close as the Tour camera, and no more than a quarter closer",
+      1 < free_t["maxZoom"] <= 1.25 * tour_t["zoom"] and free_t["maxZoom"] >= tour_t["zoom"], free_t["maxZoom"])
+check("a press is a drag after a few pixels, a key step is a step, and a double tap is quick",
+      2 <= free_t["dragPx"] <= 12 and 1 < free_t["keyZoom"] <= 1.5 and free_t["panPx"] >= 10 and 150 <= free_t["doubleTapMs"] <= 600, free_t)
+world_src = stripped["world/render.js"]
+check("the scenery is baked for the closest camera, the one moved by hand included, as far as memory allows",
+      "const CLOSEST = Math.max(TOUR.zoom, FREE.maxZoom)" in world_src
+      and "bakeScale = free || tour.mode !== 'overview' ? clamp(Math.sqrt(TOUR.maxBakePixels / Math.max(1, w * h * dpr * dpr)), 1, free ? CLOSEST : TOUR.zoom) : 1" in world_src)
+touch = lambda sel: re.search(r"(?m)^\s*" + re.escape(sel) + r" \{[^}]*touch-action: none;", page) is not None
+check("the island and the buttons over it take touches themselves: touch-action is none on #world, .product and .district",
+      touch("#world") and touch(".product, .district"))
+check("but not on a wall display, and the HUD's controls keep theirs", ".kiosk #world, .kiosk .product, .kiosk .district { touch-action: auto; }" in page and page.count("touch-action: none") == 2)
+check("a wall display has no camera to move by hand: no pointer, no wheel, no keys",
+      "if (free) byPointer()" in world_src and world_src.count("if (free) byHand(") == 2 and stripped["world/main.js"].count("free: !prefs.kiosk") == 2)
+camera_src = stripped["world/camera.js"]
+check("camera.js is arithmetic alone: no DOM, no clock", not re.search(r"\b(document|window|performance|Date|localStorage)\b", camera_src), camera_src[:200])
+check("it is loaded before the renderer, which uses it", scripts.index("world/camera.js") < scripts.index("world/render.js")
+      and all(f"CAM.{x}(" in world_src for x in ("clamp", "zoomAt", "pan", "focus", "dragged")))
+check("the view moved to by hand is not remembered: no storage key and no URL parameter for it",
+      not re.search(r"zoom|look|free|\bview\b", prefs_src) and "remember('camera', 'overview')" in stripped["world/main.js"]
+      and set(re.findall(r"remember\('(\w+)'", stripped["world/main.js"])) == {"camera", "sound"})
+
 # ---- Accessibility: contrast, focus, keys, less motion, the live region ------------------
 root = dict(re.findall(r"--([\w-]+): (#[0-9a-fA-F]{6})", re.search(r":root \{(.*?)\n  \}", page, re.S).group(1)))
 def luminance(color):
@@ -347,8 +379,16 @@ check("the title plate counts the jobs on the factory floor, not on the island",
 keydown = hud_src[hud_src.index("document.addEventListener('keydown'"):]
 keys = re.findall(r"key === '([^']+)'", keydown) + re.findall(r"key !== '([^']+)'", keydown)
 shown = re.findall(r"<dt><kbd>([^<]+)</kbd></dt>", page)
-check("the keys: M, F, T, S, I, ? and Esc", set(keys) == {"m", "f", "t", "s", "i", "?", "Escape"}, keys)
+check("the keys: M, F, T, S, I, ?, Esc, and the camera's: + (or =), - and the arrows",
+      set(keys) == {"m", "f", "t", "s", "i", "?", "Escape", "+", "=", "-", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"}, keys)
 check("and the Menu lists every one of them", {k.lower() for k in shown} >= {"tab", "enter", "m", "f", "t", "s", "i", "?", "esc"}, shown)
+key_list = re.search(r'<dl class="keys">(.*?)</dl>', page, re.S).group(1)
+check("the camera's keys and the pointer's gestures among them",
+      all(f"<kbd>{k}</kbd>" in key_list for k in ("+", "-", "←", "↑", "→", "↓"))
+      and all(x in key_list for x in ("zoom in and out", "move the view", "wheel or pinch to zoom", "drag to move", "double-click to focus")), key_list)
+check("the arrows stay with the radios and with what scrolls, and no camera key is taken on a wall display",
+      "e.target.type !== 'radio'" in keydown and "e.target.closest('#menu, #items, #panel, #alerts')" in keydown
+      and keydown.count("if (free && ") == 2 and "camera !== 'overview' || held()" in keydown)
 check("a polite live region speaks, no faster than once every three seconds",
       '<div class="sr" id="live" role="status" aria-live="polite"></div>' in page and hud_t["announceGapMs"] >= 3000 and "createAnnouncer({ say: hud.say })" in main_src)
 check("the ticker is for the eye only: the same words are not read twice", '<ol class="ticker" id="ticker" aria-hidden="true">' in page and page.count('aria-live="polite"') == 1)
@@ -412,7 +452,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm')
 const dir = process.argv[2]
 const quiet = []
 console.warn = (...a) => quiet.push(a.join(' '))
-for (const f of ['tables', 'data', 'state', 'motion', 'alarm', 'quality', 'prefs', 'news', 'audio', 'demo', 'art', 'goods', 'cast']) vm.runInThisContext(fs.readFileSync(path.join(dir, f + '.js'), 'utf8'), { filename: f + '.js' })
+for (const f of ['tables', 'data', 'state', 'motion', 'alarm', 'quality', 'prefs', 'news', 'audio', 'demo', 'art', 'goods', 'cast', 'camera']) vm.runInThisContext(fs.readFileSync(path.join(dir, f + '.js'), 'utf8'), { filename: f + '.js' })
 const OW = globalThis.OpalWorks, T = OW.tables
 const check = (name, cond, detail) => console.log((cond ? 'PASS ' : 'FAIL ') + name + (!cond && detail !== undefined ? '  [' + JSON.stringify(detail) + ']' : ''))
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -759,6 +799,42 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
   check('nothing else takes it back until the alarm has played', AL.shot(urgent, move('d', 'review'), 5000) === urgent && AL.shot(urgent, { type: 'arrive', job: 'd' }, 5000) === urgent
     && AL.shot(urgent, move('d', 'review'), 2000 + AL.totalMs).job === 'd' && AL.shot(urgent, move('e', 'needs-human'), 3000).job === 'e')
   check('when nothing is happening it holds the overview', AL.shot(null, { type: 'coin', job: 'a' }, 0) === null && AL.shot(null, { type: 'verdict', job: 'a' }, 0) === null)
+
+  // The camera moved by hand: it never leaves the overview's frame.
+  const CM = OW.camera, FR = T.free
+  const win = { w: 1280, h: 720 }
+  const near = (a, b) => Math.abs(a - b) < 1e-9
+  const framed = (v, s) => v.f >= 1 && v.f <= FR.maxZoom && v.cx >= s.w / (2 * v.f) - 1e-9 && v.cx <= s.w - s.w / (2 * v.f) + 1e-9 && v.cy >= s.h / (2 * v.f) - 1e-9 && v.cy <= s.h - s.h / (2 * v.f) + 1e-9
+  const dice = OW.art.seeded(72)
+  const strays = []
+  for (let i = 0; i < 500; i++) {
+    const s = { w: 320 + dice() * 3000, h: 240 + dice() * 2000 }
+    const v = { f: dice() * 4 - 0.5, cx: (dice() * 3 - 1) * s.w, cy: (dice() * 3 - 1) * s.h }
+    const p = { x: dice() * s.w, y: dice() * s.h }
+    for (const out of [CM.clamp(v, s, FR.maxZoom), CM.zoomAt(CM.clamp(v, s, FR.maxZoom), p, dice() * 4, s, FR.maxZoom), CM.pan(CM.clamp(v, s, FR.maxZoom), (dice() - 0.5) * 9000, (dice() - 0.5) * 9000, s, FR.maxZoom), CM.focus({ x: v.cx, y: v.cy }, s, FR.maxZoom)]) if (!framed(out, s)) strays.push([v, s, out])
+  }
+  check('any view is brought inside the overview\'s frame, no closer than the camera goes', strays.length === 0, strays.slice(0, 2))
+  const whole = { f: 1, cx: win.w / 2, cy: win.h / 2 }
+  check('all the way out there is one view, the centre, wherever it was asked to look',
+    same(CM.clamp({ f: 1, cx: 5, cy: 9000 }, win, FR.maxZoom), whole) && same(CM.clamp({ f: 0.2, cx: -40, cy: 40 }, win, FR.maxZoom), whole)
+    && same(CM.zoomAt({ f: 1.4, cx: 300, cy: 200 }, { x: 10, y: 10 }, 0.5, win, FR.maxZoom), whole))
+  check('and a drag there moves nothing', same(CM.pan(whole, 300, -200, win, FR.maxZoom), whole) && same(CM.pan(whole, -1, 1, win, FR.maxZoom), whole))
+  const under = (v, p) => ({ x: (p.x - win.w / 2) / v.f + v.cx, y: (p.y - win.h / 2) / v.f + v.cy })
+  const pointer = { x: 900, y: 250 }
+  const closer = CM.zoomAt(whole, pointer, 1.3, win, FR.maxZoom)
+  const closest = CM.zoomAt(closer, pointer, 99, win, FR.maxZoom)
+  check('zooming about a point keeps what is under it there', closer.f === 1.3 && closest.f === FR.maxZoom
+    && near(under(closer, pointer).x, under(whole, pointer).x) && near(under(closer, pointer).y, under(whole, pointer).y)
+    && near(under(closest, pointer).x, under(whole, pointer).x) && near(under(closest, pointer).y, under(whole, pointer).y), [closer, closest])
+  const dragTo = CM.pan(closest, -30, 20, win, FR.maxZoom)
+  check('a drag carries the island with the pointer', dragTo.f === closest.f && near(under(dragTo, { x: pointer.x - 30, y: pointer.y + 20 }).x, under(closest, pointer).x)
+    && near(under(dragTo, { x: pointer.x - 30, y: pointer.y + 20 }).y, under(closest, pointer).y), dragTo)
+  const middle = CM.focus({ x: 600, y: 400 }, win, FR.maxZoom), corner = CM.focus({ x: 3, y: 715 }, win, FR.maxZoom)
+  check('a focus is as close as the camera goes, on the point, or as near to it as the frame allows',
+    same(middle, { f: FR.maxZoom, cx: 600, cy: 400 }) && corner.f === FR.maxZoom && near(corner.cx, win.w / (2 * FR.maxZoom)) && near(corner.cy, win.h - win.h / (2 * FR.maxZoom)), [middle, corner])
+  check('a press that has moved no further than the threshold is a click; past it, a drag',
+    !CM.dragged({ x: 10, y: 10 }, { x: 10, y: 10 }, FR.dragPx) && !CM.dragged({ x: 10, y: 10 }, { x: 10 + FR.dragPx, y: 10 }, FR.dragPx) && !CM.dragged({ x: 10, y: 10 }, { x: 10, y: 10 - FR.dragPx }, FR.dragPx)
+    && CM.dragged({ x: 10, y: 10 }, { x: 10 + FR.dragPx + 0.5, y: 10 }, FR.dragPx) && CM.dragged({ x: 10, y: 10 }, { x: 10 - FR.dragPx, y: 10 + FR.dragPx }, FR.dragPx))
 
   // The cast's kit has what the tables ask of it.
   const K = OW.cast

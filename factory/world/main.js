@@ -136,6 +136,11 @@
     onClose: close,
     onHover: (id) => { hovered = id; show() },
     onCamera: (mode) => setCamera(mode, true),
+    // The camera by hand, from the keys. A wall display has none.
+    free: !prefs.kiosk,
+    held: () => Boolean(view && view.held()),
+    onZoom: (dir) => { if (view) view.zoom(dir) },
+    onPan: (x, y) => { if (view) view.pan(x, y) },
     onSound: setSound,
     onSetting: set,
   })
@@ -146,6 +151,7 @@
     still: Boolean(demo && demo.frozen),
     reduced: lessMotion(),
     camera: prefs.camera,
+    free: !prefs.kiosk,
     quality: prefs.quality,
     onOpen: open,
     onHover: (id) => { hovered = id; show() },
@@ -155,6 +161,8 @@
       if (d) hud.tray(true, { focus: true, district: { id: d.id, name: d.name } })
     },
     onSound,
+    // The camera was moved by hand while it followed a job: it is the Map view now, a choice made on the page like any other.
+    onHand: () => { prefs.camera = 'overview'; remember('camera', 'overview'); showCamera() },
   })
   if (!view) {
     // No canvas to draw on: the list is the page.
