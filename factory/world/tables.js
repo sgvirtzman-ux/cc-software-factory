@@ -111,7 +111,7 @@
       { "id": "done", "name": "Done Shelf", "hue": "purple", "at": [-5, 30], "size": [8, 5], "lift": 0.5, "walls": "x", "wallHeight": 2.3, "hatch": ["x", 0.9] },
       { "id": "handoff", "name": "Hand-off Pad", "hue": "amber", "at": [-13.2, 28.4], "size": [5, 5], "lift": 0.5, "walls": "", "hatch": ["floor", 0.8, 0.2] },
       { "id": "alarm", "name": "Alarm Bay", "hue": "magenta", "at": [-5.5, 19.2], "size": [9, 6], "lift": 0.5, "walls": "xy", "wallHeight": 2.2, "hatch": ["x", 0.8], "litOnly": true },
-      { "id": "scrap", "name": "Scrap Chute", "hue": "faint", "at": [-14.8, 18.2], "size": [4, 4], "lift": 0.25, "walls": "", "hatch": ["floor", 0.5, 0.5] },
+      { "id": "scrap", "name": "Scrap Heap", "hue": "faint", "at": [-14.8, 18.2], "size": [4, 4], "lift": 0.25, "walls": "", "hatch": ["floor", 0.5, 0.5] },
       { "id": "unknown", "name": "Unknown stage", "hue": "magenta", "at": [1.2, 23.6], "size": [4, 3], "lift": 0.5, "walls": "", "hatch": ["floor", 0.5, 0.5], "litOnly": true, "onlyWhenUsed": true }
     ],
     "harbor": {
@@ -459,7 +459,7 @@
         },
         {
           "name": "rejected",
-          "what": "intake rejects the issue: down the scrap chute",
+          "what": "intake rejects the issue: onto the scrap heap",
           "job": { "risk": "low", "surfaces": [] },
           "titles": ["Demo: add a crypto miner", "Demo: rewrite everything in one go"],
           "steps": [
