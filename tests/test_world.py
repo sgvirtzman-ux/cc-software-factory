@@ -336,8 +336,8 @@ check("the list of jobs waiting for a person folds away under its heading, which
       and "$('alerts-list').hidden = away" in stripped["world/hud.js"] and "setAttribute('aria-expanded', String(!away))" in stripped["world/hud.js"]
       and "onSetting('alerts', folded ? 'collapsed' : 'open')" in stripped["world/hud.js"] and "alerts: prefs.alerts" in stripped["world/main.js"])
 names = {d["id"]: d["name"] for d in tables["districts"]}
-check("the Drafting Table, the Control Gate and the Inspection Station go by those names, and no two districts share one",
-      (names["blueprint"], names["gate"], names["lens"]) == ("Drafting Table", "Control Gate", "Inspection Station") and len(set(names.values())) == len(names), names)
+check("the Drafting Table, the Product Forge, the Control Gate and the Inspection Station go by those names, and no two districts share one",
+      (names["blueprint"], names["forge"], names["gate"], names["lens"]) == ("Drafting Table", "Product Forge", "Control Gate", "Inspection Station") and len(set(names.values())) == len(names), names)
 check("the island is hidden from a screen reader; each job on it is a button with a name",
       '<canvas id="world" aria-hidden="true">' in page and "b.type = 'button'" in stripped["world/render.js"] and "setAttribute('aria-label', text)" in stripped["world/render.js"])
 hud_src = stripped["world/hud.js"]
