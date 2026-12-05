@@ -331,6 +331,13 @@ check("a district's name is a button that lists the jobs there, and a job on the
       '<div id="districts" class="products" role="group"' in page and "b.className = 'district'" in stripped["world/render.js"] and "onDistrict(d.id" in stripped["world/render.js"]
       and "on the rack beside the bays" in stripped["world/render.js"] and "district: { id: d.id, name: d.name }" in stripped["world/main.js"]
       and "v.district === trayOf.id" in stripped["world/hud.js"] and 'id="items-all"' in page)
+check("the list of jobs waiting for a person folds away under its heading, which is a button and goes on counting them",
+      '<button class="alerts-head" id="alerts-head" type="button" aria-expanded="true" aria-controls="alerts-list">' in page
+      and "$('alerts-list').hidden = away" in stripped["world/hud.js"] and "setAttribute('aria-expanded', String(!away))" in stripped["world/hud.js"]
+      and "onSetting('alerts', folded ? 'collapsed' : 'open')" in stripped["world/hud.js"] and "alerts: prefs.alerts" in stripped["world/main.js"])
+names = {d["id"]: d["name"] for d in tables["districts"]}
+check("the Drafting Table, the Control Gate and the Inspection Station go by those names, and no two districts share one",
+      (names["blueprint"], names["gate"], names["lens"]) == ("Drafting Table", "Control Gate", "Inspection Station") and len(set(names.values())) == len(names), names)
 check("the island is hidden from a screen reader; each job on it is a button with a name",
       '<canvas id="world" aria-hidden="true">' in page and "b.type = 'button'" in stripped["world/render.js"] and "setAttribute('aria-label', text)" in stripped["world/render.js"])
 hud_src = stripped["world/hud.js"]
@@ -867,7 +874,7 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
     const st = OW.data.createStore({ now: src.now, isColor: () => false, source: src })
     let seen = await st.poll()
     let land = OW.state.place(seen.snapshot, null)
-    check('the island keeps a bay for each: benches and lens rings', seen.snapshot.config.concurrency === 5 && land.pads.filter((p) => p.station === 'build').length >= 5 && land.rings.length === 5, land.rings.length)
+    check('the island keeps a bay for each: benches and turntables', seen.snapshot.config.concurrency === 5 && land.pads.filter((p) => p.station === 'build').length >= 5 && land.rings.length === 5, land.rings.length)
     check('adding a job names the scenario it will play; with none named, each in turn', src.add('files') === 'files' && src.add() === T.demo.scenarios[1].name && src.add('no-such-scenario') === T.demo.scenarios[2].name && src.extras() === 3)
     seen = await st.poll()
     check('the next poll sees them arrive, like any new job', same(seen.events.map((e) => [e.type, e.job.split('-')[0], e.stage]), [['arrive', 'x01', 'intake'], ['arrive', 'x02', 'intake'], ['arrive', 'x03', 'intake']]), seen.events)
@@ -888,11 +895,12 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
   const box = (init) => { const m = new Map(Object.entries(init || {})); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)) }, m } }
   const none = PR.storage(() => box())
   check('with nothing chosen: the overview, no sound, no hum, auto quality, the usual motion, no kiosk',
-    same(PR.resolve(url(''), none), { kiosk: false, camera: 'overview', sound: false, hum: false, quality: 'auto', motion: 'auto' }), PR.resolve(url(''), none))
-  const kept = box({ 'opalworks.camera': 'tour', 'opalworks.sound': 'on', 'opalworks.hum': 'on', 'opalworks.quality': 'low', 'opalworks.motion': 'less' })
+    same(PR.resolve(url(''), none), { kiosk: false, camera: 'overview', sound: false, hum: false, quality: 'auto', motion: 'auto', alerts: 'open' }), PR.resolve(url(''), none))
+  const kept = box({ 'opalworks.camera': 'tour', 'opalworks.sound': 'on', 'opalworks.hum': 'on', 'opalworks.quality': 'low', 'opalworks.motion': 'less', 'opalworks.alerts': 'collapsed' })
   const mem = PR.storage(() => kept)
-  check('what was chosen last time comes back', same(PR.resolve(url('demo=1'), mem), { kiosk: false, camera: 'tour', sound: true, hum: true, quality: 'low', motion: 'less' }))
-  check('the URL wins over it', same(PR.resolve(url('camera=follow&sound=0&quality=high'), mem), { kiosk: false, camera: 'follow', sound: false, hum: true, quality: 'high', motion: 'less' }))
+  check('what was chosen last time comes back', same(PR.resolve(url('demo=1'), mem), { kiosk: false, camera: 'tour', sound: true, hum: true, quality: 'low', motion: 'less', alerts: 'collapsed' }))
+  check('the URL wins over it', same(PR.resolve(url('camera=follow&sound=0&quality=high'), mem), { kiosk: false, camera: 'follow', sound: false, hum: true, quality: 'high', motion: 'less', alerts: 'collapsed' })
+    && PR.resolve(url(''), PR.storage(() => box({ 'opalworks.alerts': 'sideways' }))).alerts === 'open')
   check('?sound=1 turns sound on; a value that makes no sense is ignored',
     PR.resolve(url('sound=1'), none).sound === true && PR.resolve(url('sound'), none).sound === true && PR.resolve(url('camera=orbit&quality=ultra'), none).camera === 'overview' && PR.resolve(url('quality=ultra'), none).quality === 'auto')
   check('a kiosk starts in Tour whatever was remembered, unless its link names a camera',

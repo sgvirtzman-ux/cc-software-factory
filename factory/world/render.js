@@ -401,9 +401,9 @@
 
     function place() {
       for (const [id, b] of names) {
-        // Where scene.js's caption() put the name: under the district's front corner.
+        // Where scene.js's caption() put the name: under the district's front edge.
         const d = geo.districts.get(id)
-        const p = screen(d.rect.x + d.rect.w, d.rect.y + d.rect.h, 0)
+        const p = screen(d.caption.x, d.caption.y, 0)
         const px = clamp(12.5 * home.zoom, 9, 15) * look.f
         const [w, h] = [d.name.length * px * 0.78 + 14, px * 1.7]
         const css = `translate(${(p.x - w / 2).toFixed(1)}px, ${(p.y + 8 * home.zoom * look.f - px * 0.3).toFixed(1)}px)`

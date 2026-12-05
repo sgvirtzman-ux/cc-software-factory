@@ -131,6 +131,7 @@
 
   const hud = OW.hud.create({
     demo: Boolean(demo),
+    alerts: prefs.alerts,
     onOpen: open,
     onClose: close,
     onHover: (id) => { hovered = id; show() },
@@ -199,7 +200,7 @@
     showSettings()
   }
 
-  // One of the Menu's other choices: hum, motion, quality.
+  // One of the page's other choices: hum, motion, quality, and whether the list of waiting jobs is folded away.
   function set(key, value) {
     prefs[key] = value
     remember(key, value)

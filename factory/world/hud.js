@@ -142,8 +142,9 @@
   const typing = (t) => t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName || '')
     || (t.tagName === 'INPUT' && !['checkbox', 'radio', 'button'].includes(t.type))
 
-  function create({ demo, onOpen, onClose, onHover, onCamera, onSound, onSetting }) {
+  function create({ demo, alerts: alertsAt = 'open', onOpen, onClose, onHover, onCamera, onSound, onSetting }) {
     let trayOpen = false
+    let folded = alertsAt === 'collapsed' // the tiles under "n jobs need a human" are folded away
     let trayOf = null // the district the list is narrowed to: { id, name }, or null for every job
     let lastSnapshot = null
     let menuOpen = false
@@ -191,12 +192,21 @@
       fill(head, el('span', { class: 'lamp', 'aria-hidden': 'true' }), [
         human.length ? count(human.length, 'job needs a human', 'jobs need a human') : null,
         pad.length ? count(pad.length, 'ready for hand-off', 'ready for hand-off') : null,
-      ].filter(Boolean).join(' · '))
+      ].filter(Boolean).join(' · '), el('span', { class: 'fold', 'aria-hidden': 'true' }))
       fill($('alerts-list'), ...all.slice(0, MAX_ALERTS).map((v) => el('li', {},
         el('button', { type: 'button', class: `alert ${v.stage === 'needs-human' ? 'human' : ''}`, 'data-job': v.id },
           el('span', { text: plain(v) }),
           v.hint.length ? el('span', { class: 'do', text: v.hint[0] }) : null))),
       all.length > MAX_ALERTS ? el('li', { class: 'more', text: `+${all.length - MAX_ALERTS} more in Items` }) : null)
+    }
+
+    // Fold the tiles away under their heading, or bring them back. The heading
+    // goes on saying how many jobs wait, and for what, either way.
+    function fold(away) {
+      folded = away
+      $('alerts-list').hidden = away
+      $('alerts-head').setAttribute('aria-expanded', String(!away))
+      $('alerts-head').title = away ? 'Show what each is waiting for' : 'Hide the list; this heading stays'
     }
 
     // ---- Title plate ---------------------------------------------------------
@@ -411,6 +421,8 @@
     // ---- Wiring ----------------------------------------------------------------
 
     $('demo-tag').hidden = !demo
+    fold(folded)
+    $('alerts-head').addEventListener('click', () => { fold(!folded); onSetting('alerts', folded ? 'collapsed' : 'open') })
     fill($('menu-legend'), ...legendRows().map(([what, name, means]) => el('li', {}, legendMark(what), el('span', {}, el('b', { text: name }), `: ${means}`))))
     for (const m of CAMERAS) $(`camera-${m}`).addEventListener('click', () => onCamera(m))
     $('sound-toggle').addEventListener('click', () => onSound(!soundOn))

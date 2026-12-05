@@ -49,7 +49,7 @@ stage or cause, plays any event or sound, cuts the power and shows the frame
 rate, the quality level and what is in each capped pool. It can also load the
 island: "add a job" sends a new one down the tube to play any scenario (they
 are numbered x01, x02, and so on), and the "bays" row raises or lowers the
-demo's `concurrency`, which is how many benches and lens rings the island
+demo's `concurrency`, which is how many benches and turntables the island
 keeps. The scripted jobs go on as written, about three at work, so a busy
 island at a higher concurrency takes a few added jobs. Add more jobs than
 there are bays to see the rack: the bays stay full size, and the rest stand

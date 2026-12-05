@@ -319,14 +319,16 @@ same jobs, made to be watched; normally
 per stage, where each job is a product on the line and each agent is a robot
 who comes on shift when its stage starts. A code job is a crystal cut into a
 gem, with a facet lit for every stage it clears; a files job is a canister.
-Reviewers stand at lens stations around a turntable, and their verdicts land as
+The spec is drawn at the Drafting Table, and the gate's checks run under the
+arch of the Control Gate. In the Inspection Station, reviewers stand at lens
+stations around a turntable, and their verdicts land as
 the board's chips: a check for PASS, a wrench for CHANGES, a dashed outline for
 a reviewer on trial. A failed gate bounces the product back to its bench, and
 a reviewer's CHANGES sends it back over the rework rail with a patch for the
 round. When a job merges, the crew that worked on it gather at the quay and it
 leaves by boat. People appear only where a human is involved. Hover or focus a
 product to see its journey; click it for the card's details. The Forge Floor
-and the Lens Ring keep one bay per concurrent job (`concurrency` in
+and the Inspection Station keep one bay per concurrent job (`concurrency` in
 `config.json`). If more jobs are at one of those stages than it has bays, the
 rest wait in a row of small products on the ground in front of it, with a
 count, and each takes a bay as one comes free. Click a district's name to list
@@ -334,14 +336,15 @@ the jobs there.
 
 A job that needs a human is an accident on the factory floor, one per cause: a
 locked vault at the bench when the builder is blocked (a key sign when it asks
-for live data), a short circuit at the gate arch, a jam at the lens ring when
+for live data), a short circuit at the Control Gate, a jam at the Inspection Station when
 the review rounds run out, a fork in the line when the approver hands you the
 call, a dropped crate at the loading dock when the merge fails. A siren
 follows (a slowly turning cone of light and a shift in the island's color,
 never a strobe), and a rescue cart carries the product to the Alarm Bay. There
 the alarm settles to one slow beacon pulse per waiting job, for as long as it
 waits; the top left of the page says which jobs wait, why, and what the
-board's card would tell you to do. When you give feedback, reject the job or
+board's card would tell you to do (click that list's heading to fold it away;
+the heading goes on counting them). When you give feedback, reject the job or
 merge its PR, the operator walks in and the island goes calm again. A job
 that is ready for a PR or a hand-off waits on its own pad with a courier and
 no alarm. If the page can't read the factory (the server stopped), the lights

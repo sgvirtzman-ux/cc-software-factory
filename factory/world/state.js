@@ -31,6 +31,8 @@
         : { side: 'floor', x: rect.x + f * rect.w, y: rect.y + (g === undefined ? 0.5 : g) * rect.h }
       districts.set(d.id, {
         id: d.id, name: d.name, hue: d.hue,
+        // Where its name is written: under this point of its front edge.
+        caption: { x: rect.x + (typeof d.captionAt === 'number' ? d.captionAt : 1) * rect.w, y: rect.y + rect.h },
         litOnly: d.litOnly === true, onlyWhenUsed: d.onlyWhenUsed === true,
         rect, lift: typeof d.lift === 'number' ? d.lift : 0.5,
         walls, wallHeight: walls ? d.wallHeight || 2.2 : 0, hatch,

@@ -95,11 +95,16 @@
 
   /* Waiting for a person: every job in the Alarm Bay and on the Hand-off Pad, with what to do about it. */
   .alerts { display: grid; gap: 5px; justify-items: start; max-width: 100%; }
+  /* The heading is a button: it folds the tiles under it away, and brings them back. */
   .alerts-head {
-    display: flex; align-items: center; gap: 7px; padding: 2px 10px 2px 8px; border-radius: 999px;
+    display: flex; align-items: center; gap: 7px; padding: 2px 9px 2px 8px; border-radius: 999px;
     background: color-mix(in srgb, var(--charcoal) 88%, transparent); border: 1px solid var(--line);
     font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--muted);
+    cursor: pointer; pointer-events: auto;
   }
+  .alerts-head:hover { background: var(--card-hover); }
+  .alerts-head .fold { width: 0; height: 0; margin-left: 2px; border: 4px solid transparent; border-top: 5px solid currentColor; border-bottom: 0; }
+  .alerts-head[aria-expanded="false"] .fold { border: 4px solid transparent; border-left: 5px solid currentColor; border-right: 0; }
   .alerts-head.human { border-color: var(--human); color: color-mix(in srgb, var(--human) 62%, #fff); }
   .alerts-head .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--changes); }
   .alerts-head.human .lamp { background: var(--human); animation: pulse 2s ease-in-out infinite; }
@@ -386,7 +391,7 @@
   </section>
   <!-- Who is waiting for a person, and what to do about it: the board's words for the card. -->
   <nav class="alerts" id="alerts" aria-label="Waiting for a person" hidden>
-    <div class="alerts-head" id="alerts-head"></div>
+    <button class="alerts-head" id="alerts-head" type="button" aria-expanded="true" aria-controls="alerts-list"></button>
     <ul id="alerts-list"></ul>
   </nav>
 </div>

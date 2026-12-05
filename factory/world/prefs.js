@@ -1,6 +1,7 @@
 /* Opal Works: the settings a person can choose.
 
-   The camera, sound, the conveyor hum, quality and motion. Each has a default,
+   The camera, sound, the conveyor hum, quality and motion, and whether the
+   list of jobs waiting for a person is shown or folded away. Each has a default,
    a choice made in the Menu that is remembered in localStorage, and (for most)
    a URL parameter. The URL wins, so a link or a wall display's bookmark always
    opens the way it was written:
@@ -20,6 +21,7 @@
   const CAMERAS = ['overview', 'tour', 'follow']
   const QUALITIES = ['auto', 'high', 'low']
   const MOTIONS = ['auto', 'less']
+  const ALERTS = ['open', 'collapsed']
   const OFF = ['0', 'false', 'off', 'no']
   const PREFIX = 'opalworks.'
 
@@ -53,6 +55,8 @@
       hum: stored.get('hum') === 'on',
       quality: one(params.get('quality'), QUALITIES) || one(stored.get('quality'), QUALITIES) || 'auto',
       motion: one(stored.get('motion'), MOTIONS) || 'auto',
+      // The list of who is waiting for a person, top left: shown, or folded down to its heading.
+      alerts: one(stored.get('alerts'), ALERTS) || 'open',
     }
   }
 
