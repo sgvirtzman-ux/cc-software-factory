@@ -906,10 +906,10 @@
         }
         // A builder's hammer throws sparks off the bench where it lands.
         if (a.state === 'work' && a.m.motion === 'hammer' && !a.moving) {
-          const strike = Math.abs(Math.sin((amb + a.recipe.phase * 3) * 0.75 * Math.PI * 2))
-          if (strike > 0.96 && a.struck !== true) { emit('spark', a.m.toward.x - 0.3, a.m.toward.y + 0.5, a.m.z + 0.7, 3); a.struck = true }
-          if (strike < 0.5) a.struck = false
-        }
+          const strike = K.pose('hammer', amb + a.recipe.phase * 3, a.recipe.phase).strike
+          if (a.struck !== undefined && strike !== a.struck) emit('spark', a.m.toward.x - 0.3, a.m.toward.y + 0.5, a.m.z + 0.7, 3)
+          a.struck = strike
+        } else a.struck = undefined
       }
     }
 
