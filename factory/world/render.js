@@ -23,7 +23,10 @@
    alarm.js. When the factory can't be read the power goes out; when it can
    again, the lights come back left to right. The Tour camera moves in on
    whatever just happened, and an escalation always takes it; the Follow
-   camera stays with one job.
+   camera stays with one job. Outside the kiosk the camera can also be moved by
+   hand (wheel, pinch, drag, double-click, keys): the view then holds until a
+   camera is chosen or the Tour's next shot takes it back, and a hand on the
+   Follow camera makes it the Map view. The arithmetic is camera.js's.
 
    Asked for less motion (the system's setting, or the Menu's), nothing shakes,
    bursts or travels: the camera cuts, the crew stand at their posts, and what
@@ -39,6 +42,9 @@
   const AL = T.alarm
   const PW = T.power
   const TOUR = T.tour
+  const FREE = T.free
+  const CAM = OW.camera
+  const CLOSEST = Math.max(TOUR.zoom, FREE.maxZoom) // as far in as any camera goes
   const ALARM = OW.alarm
   const A = OW.art
   const G = OW.goods
@@ -70,7 +76,7 @@
 
   // create() -> the renderer, or null where a canvas can't be drawn on (the
   // page then shows the list instead).
-  function create({ canvas, layer, places = null, still = false, reduced = false, camera = 'overview', quality = 'auto', onHover, onOpen, onDistrict = () => {}, onSound = () => {} }) {
+  function create({ canvas, layer, places = null, still = false, reduced = false, camera = 'overview', free = false, quality = 'auto', onHover, onOpen, onDistrict = () => {}, onSound = () => {}, onHand = () => {} }) {
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
     const geo = OW.state.geometry()
@@ -102,7 +108,8 @@
     let snapshot = null
     let home = { zoom: 1, ox: 0, oy: 0 } // the overview, fitted to the window
     let cam = home // where the camera is now
-    let bakeScale = 1 // the scenery is baked this much larger than the screen, for the Tour camera to move in on
+    let hand = null // the view someone moved the camera to by hand, held until a camera is chosen; null when nobody has
+    let bakeScale = 1 // the scenery is baked this much larger than the screen, for a camera to move in on
     let haze = 0 // the island's shift toward magenta while the siren is on
     const wash = { canvas: document.createElement('canvas'), box: null } // that shift, drawn once at the overview's size
     let jolt = { x: 0, y: 0 } // the shake at the moment of an accident
@@ -138,15 +145,22 @@
       pen = A.pen(ctx, cam, 1, { glows: q.glow })
     }
 
+    // Where a camera looks to see a product, in the overview.
+    // Asked for less motion, it looks at where the product belongs, not at it on its way: a cut, then stillness.
+    const sight = (s) => (calm ? homePoint(s.target.x, s.target.y, s.target.z + 0.9) : homePoint(s.x, s.y, s.z + 0.9))
+
     function fit() {
       // Never more than two device pixels to one: past that it costs frames and shows nothing. Less, when frames are short.
       const dpr = Math.min(window.devicePixelRatio || 1, 2) * q.scale
       const w = canvas.clientWidth
       const h = canvas.clientHeight
+      // A view moved to by hand is kept while the window is the size it was: only the resolution changed.
+      const held = hand !== null && w === size.w && h === size.h
       size = { w, h, dpr }
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr)
-      // Sharp when the Tour camera is in close, as far as memory allows. The overview alone is baked one to one.
-      bakeScale = tour.mode !== 'overview' ? clamp(Math.sqrt(TOUR.maxBakePixels / Math.max(1, w * h * dpr * dpr)), 1, TOUR.zoom) : 1
+      // Sharp when a camera is in close, as far as memory allows: always, where it can be moved by hand.
+      // On a wall display the overview alone is baked one to one.
+      bakeScale = free || tour.mode !== 'overview' ? clamp(Math.sqrt(TOUR.maxBakePixels / Math.max(1, w * h * dpr * dpr)), 1, free ? CLOSEST : TOUR.zoom) : 1
       for (const c of [dimScene, litScene]) { c.width = Math.round(w * dpr * bakeScale); c.height = Math.round(h * dpr * bakeScale) }
       let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity]
       for (const p of geo.outline) {
@@ -163,7 +177,7 @@
         ox: w / 2 - ((x0 + x1) / 2) * zoom,
         oy: inset.top + (h - inset.top - inset.bottom) / 2 - ((y0 + y1) / 2) * zoom,
       }
-      look.f = 1; look.cx = w / 2; look.cy = h / 2
+      if (!held) { hand = null; look.f = 1; look.cx = w / 2; look.cy = h / 2 }
       aim()
       sceneKey = null
       wash.box = null
@@ -172,11 +186,13 @@
 
     // The Tour camera: hold the overview; move in on what just happened; go back.
     // The Follow camera: stay with one job, wherever it goes.
+    // Moved by hand, the camera holds that view instead.
     // The view never leaves the overview's frame, so it never leaves the island.
     function stepCamera(now, dt) {
-      const want = { f: 1, cx: size.w / 2, cy: size.h / 2 }
+      let want = { f: 1, cx: size.w / 2, cy: size.h / 2 }
       let s = null
-      if (tour.mode === 'tour' && tour.shot) {
+      if (hand) want = hand
+      else if (tour.mode === 'tour' && tour.shot) {
         const shot = tour.shot
         s = sprites.get(shot.job)
         const busy = s && !s.leaving && (s.transit || s.ceremony || s.hold || s.wait || queue.state(s.id) !== null)
@@ -186,24 +202,131 @@
         s = sprites.get(tour.follow)
         if (s && (s.leaving || s.wait)) s = null
       }
-      if (s) {
-        // Asked for less motion, the camera looks at where the product belongs, not at it on its way: a cut, then stillness.
-        const p = calm ? homePoint(s.target.x, s.target.y, s.target.z + 0.9) : homePoint(s.x, s.y, s.z + 0.9)
-        const [hw, hh] = [size.w / (2 * TOUR.zoom), size.h / (2 * TOUR.zoom)]
-        want.f = TOUR.zoom; want.cx = clamp(p.x, hw, size.w - hw); want.cy = clamp(p.y, hh, size.h - hh)
-      }
+      if (s) want = CAM.focus(sight(s), size, TOUR.zoom)
       // Asked for less motion: the camera cuts, it doesn't travel.
       const pull = calm ? 1 : 1 - Math.exp(-dt / TOUR.easeMs)
       const before = `${look.f},${look.cx},${look.cy},${jolt.x},${jolt.y}`
       look.f += (want.f - look.f) * pull; look.cx += (want.cx - look.cx) * pull; look.cy += (want.cy - look.cy) * pull
-      if (Math.abs(look.f - want.f) < 0.002) { look.f = want.f; look.cx = want.cx; look.cy = want.cy }
+      // There, near enough. A view moved to by hand at the same zoom is travelled to, not jumped to.
+      if (Math.abs(look.f - want.f) < 0.002 && (!hand || Math.hypot(look.cx - want.cx, look.cy - want.cy) < 0.5)) { look.f = want.f; look.cx = want.cx; look.cy = want.cy }
       // Keep the view inside the overview's frame while it is on its way.
-      const [hw, hh] = [size.w / (2 * look.f), size.h / (2 * look.f)]
-      look.cx = clamp(look.cx, hw, size.w - hw); look.cy = clamp(look.cy, hh, size.h - hh)
+      Object.assign(look, CAM.clamp(look, size, CLOSEST))
       jolt = { x: 0, y: 0 }
       if (!calm) for (const inc of incidents.values()) { const j = ALARM.shake(now - inc.t0); jolt.x += j.x; jolt.y += j.y }
       if (before !== `${look.f},${look.cx},${look.cy},${jolt.x},${jolt.y}`) aim()
     }
+
+    // ---- The camera, moved by hand ---------------------------------------------
+
+    // `change` makes the new view from the one held (or, with none, the one on screen). The camera eases to
+    // it; `direct` (a drag, a pinch) moves the camera itself as well, so the island stays under the finger.
+    function byHand(change, direct = false) {
+      const next = change(hand || look)
+      // Out at the overview already, and still there: nothing was moved.
+      if (next.f === 1 && !hand && look.f === 1) return
+      tour.shot = null
+      // All the way out is the overview again, not a view to hold.
+      hand = next.f === 1 ? null : next
+      if (direct) { Object.assign(look, change(look)); aim() }
+      // A hand on the Follow camera: it is the Map view from here.
+      if (tour.mode === 'follow') { tour.mode = 'overview'; onHand() }
+      schedule()
+    }
+
+    // Move in on what was double-clicked: a product, or the district under the pointer (or under its name). The sea is nothing.
+    function focusOn(target, p) {
+      const b = target && target.closest ? target.closest('.product, .district') : null
+      let to = null
+      if (b && b.dataset.job) {
+        const s = sprites.get(b.dataset.job)
+        if (s) to = sight(s)
+      } else if (baked) {
+        const h = toHome(p)
+        const d = b ? baked.hulls.get(b.dataset.district) : [...baked.hulls.values()].find((x) => x.hulls.some((poly) => inside(poly, h.x, h.y)))
+        if (d) to = { x: (d.x0 + d.x1) / 2, y: (d.y0 + d.y1) / 2 }
+      }
+      if (to) byHand(() => CAM.focus(to, size, FREE.maxZoom))
+    }
+
+    // The wheel, the pointers and the double-click, on the island and the buttons over it: never on the HUD.
+    function byPointer() {
+      const pointers = new Map() // pointer -> where it is on the canvas
+      let press = null // the first pointer down: where, on what, and whether it has become a drag
+      let tap = null // the last tap of a finger or a pen: where and when
+      let swallow = false // the click that ends a drag is not a click
+      const at = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } }
+      // Two fingers: the point between them, and how far apart they are.
+      const pinch = () => { const [a, b] = [...pointers.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, span: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) } }
+
+      function down(e) {
+        if (e.pointerType === 'mouse' && e.button !== 0) return
+        swallow = false
+        const p = at(e)
+        pointers.set(e.pointerId, p)
+        if (pointers.size === 1) press = { ...p, target: e.target, dragged: false }
+        else if (press) press.dragged = true
+        // The drag goes on when the pointer leaves the island, or the window.
+        try { e.target.setPointerCapture(e.pointerId) } catch { /* the pointer is already gone */ }
+      }
+
+      function move(e) {
+        const was = pointers.get(e.pointerId)
+        if (!was || !press) return
+        const p = at(e)
+        if (pointers.size === 1) {
+          pointers.set(e.pointerId, p)
+          if (!press.dragged && !CAM.dragged(press, p, FREE.dragPx)) return
+          // From where the press began, the first time: what was under the pointer then stays under it.
+          const from = press.dragged ? was : press
+          press.dragged = true
+          return byHand((v) => CAM.pan(v, p.x - from.x, p.y - from.y, size, FREE.maxZoom), true)
+        }
+        // Two fingers pinch and carry the island with them; a third is ignored.
+        if ([...pointers.keys()].indexOf(e.pointerId) > 1) return
+        const a = pinch()
+        pointers.set(e.pointerId, p)
+        const b = pinch()
+        byHand((v) => CAM.pan(CAM.zoomAt(v, a, (v.f * b.span) / a.span, size, FREE.maxZoom), b.x - a.x, b.y - a.y, size, FREE.maxZoom), true)
+      }
+
+      function up(e) {
+        if (!pointers.delete(e.pointerId) || pointers.size || !press) return
+        const p = at(e)
+        if (press.dragged) {
+          // The click a browser sends next, if it sends one, comes before any timer.
+          tap = null
+          swallow = true
+          setTimeout(() => { swallow = false }, 0)
+        } else if (e.type === 'pointerup' && e.pointerType !== 'mouse') {
+          // A second tap, soon after the first and in the same place: a double-click by finger.
+          const twice = tap !== null && e.timeStamp - tap.t <= FREE.doubleTapMs && !CAM.dragged(tap, p, FREE.dragPx)
+          tap = twice ? null : { ...p, t: e.timeStamp }
+          if (twice) focusOn(press.target, p)
+        }
+        press = null
+      }
+
+      for (const el of [canvas, layer, places]) {
+        if (!el) continue
+        el.addEventListener('wheel', (e) => {
+          // The island zooms, not the page: a trackpad's pinch arrives as a wheel with Ctrl held.
+          e.preventDefault()
+          const d = e.deltaY * (e.deltaMode === 1 ? FREE.wheelLinePx : e.deltaMode === 2 ? size.h : 1)
+          const p = at(e)
+          byHand((v) => CAM.zoomAt(v, p, v.f * Math.exp(-d * (e.ctrlKey ? FREE.pinchRate : FREE.wheelRate)), size, FREE.maxZoom))
+        }, { passive: false })
+        el.addEventListener('pointerdown', down)
+        el.addEventListener('dblclick', (e) => focusOn(e.target, at(e)))
+        el.addEventListener('click', (e) => {
+          if (!swallow) return
+          swallow = false
+          e.stopPropagation()
+          e.preventDefault()
+        }, true)
+      }
+      for (const type of ['pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, type === 'pointermove' ? move : up)
+    }
+    if (free) byPointer()
 
     // ---- Scenery: baked once per layout, in two variants ---------------------
 
@@ -1359,7 +1482,8 @@
       haze = 0
       tour.shot = null
       jolt = { x: 0, y: 0 }
-      look.f = 1; look.cx = size.w / 2; look.cy = size.h / 2
+      // A view moved to by hand stays; any other camera starts again from the overview.
+      Object.assign(look, hand || { f: 1, cx: size.w / 2, cy: size.h / 2 })
       aim()
       for (const s of [...sprites.values()]) {
         if (s.leaving) { remove(s); continue }
@@ -1469,7 +1593,12 @@
       for (const e of events) {
         const s = sprites.get(e.job)
         if (!s || s.leaving) continue
-        if (tour.mode === 'tour') tour.shot = ALARM.shot(tour.shot, e, now)
+        if (tour.mode === 'tour') {
+          // A new shot takes the camera back from the hand.
+          const shot = ALARM.shot(tour.shot, e, now)
+          if (shot !== tour.shot) hand = null
+          tour.shot = shot
+        }
         if (e.type === 'arrive' && e.stage === 'intake') {
           // Off stage until its turn to come down the tube (or off the return truck).
           s.wait = true
@@ -1497,13 +1626,15 @@
     }
     fit()
 
-    // The camera: overview, tour or follow. The scenery is baked again: larger for a camera that moves in, one to one without.
+    // The camera: overview, tour or follow. Choosing one, even the one that is on, lets go of a view moved to by hand.
+    // On a wall display the scenery is baked again: larger for a camera that moves in, one to one without.
     function setMode(mode) {
-      if (tour.mode === mode) return
+      if (tour.mode === mode && !hand) return
       const moved = tour.mode !== 'overview'
       tour.mode = mode
       tour.shot = null
-      if (moved !== (mode !== 'overview')) fit()
+      hand = null
+      if (!free && moved !== (mode !== 'overview')) fit()
       schedule()
     }
 
@@ -1543,6 +1674,11 @@
       mode: setMode,
       // Whom the Follow camera stays with (null: nobody, so it holds the overview).
       follow(id) { tour.follow = id; schedule() },
+      // The keys of the camera moved by hand: closer (1) or further (-1) about mid-screen; a step left, right, up or down.
+      zoom(dir) { if (free) byHand((v) => CAM.zoomAt(v, { x: size.w / 2, y: size.h / 2 }, v.f * (dir > 0 ? FREE.keyZoom : 1 / FREE.keyZoom), size, FREE.maxZoom)) },
+      pan(x, y) { if (free) byHand((v) => CAM.pan(v, -x * FREE.panPx, -y * FREE.panPx, size, FREE.maxZoom)) },
+      // Whether a view moved to by hand is held.
+      held: () => hand !== null,
       motion: setMotion,
       quality: setQuality,
       // For the debug panel, and for checking the page by hand.
@@ -1552,7 +1688,7 @@
         look: { ...look }, bakeScale,
         quality: governor.state(),
         canvas: { width: canvas.width, height: canvas.height, dpr: size.dpr },
-        tour: { on: tour.mode === 'tour', mode: tour.mode, follow: tour.follow, shot: tour.shot ? { ...tour.shot } : null },
+        tour: { on: tour.mode === 'tour', mode: tour.mode, follow: tour.follow, shot: tour.shot ? { ...tour.shot } : null, hand: hand !== null },
         power: { on: juice.on, run: juice.run, districts: Object.fromEntries(power) },
         alarm: { siren: sirenNow(performance.now()), haze, waiting: world ? world.alarm.waiting.length : 0, incidents: [...incidents].map(([job, inc]) => ({ job, kind: inc.kind, ms: performance.now() - inc.t0, phase: ALARM.phase(performance.now() - inc.t0), district: inc.site.district })) },
         queue: queue.size(),

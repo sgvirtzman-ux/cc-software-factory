@@ -11,6 +11,13 @@
    matter (nothing flashes more than three times a second, no full-screen light
    changes by more than a tenth in a frame).
 
+   `free` is the camera a viewer moves by hand: how close it goes (`maxZoom`,
+   against the overview's 1), how fast the wheel and a trackpad pinch zoom (per
+   px of wheel; a wheel that counts in lines has `wheelLinePx` to a line), what
+   one press of `+` multiplies the zoom by, how far an arrow key moves the view
+   and how far a press must move before it is a drag (both in screen px), and
+   how soon a second tap must follow the first to focus.
+
    `sound` is every sound the page can make, as notes: audio.js only plays what
    is written here, so the tests can hold the siren to six seconds and the rest
    to a quiet level without a speaker. `quality` is what the page gives up, and
@@ -240,6 +247,7 @@
     "power": { "floor": 0.15, "fadeMs": 1200, "recoverMs": 1500, "riseMs": 500, "veil": 0.5 },
 
     "tour": { "zoom": 1.55, "easeMs": 420, "shotMs": 5200, "lingerMs": 1200, "maxBakePixels": 9000000 },
+    "free": { "maxZoom": 1.9, "wheelRate": 0.0015, "pinchRate": 0.01, "wheelLinePx": 16, "keyZoom": 1.2, "panPx": 80, "dragPx": 6, "doubleTapMs": 350 },
 
     "hud": { "announceGapMs": 3000, "announceMax": 6, "tickerLines": 3, "idleMs": 3000 },
 

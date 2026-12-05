@@ -57,12 +57,14 @@
   }
 
   /* The island, and a button over each product on it. */
-  #world { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #world { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
   .products { position: fixed; inset: 0; pointer-events: none; }
   .product, .district {
     position: absolute; top: 0; left: 0; padding: 0; border: 0; border-radius: 12px;
-    background: none; cursor: pointer; pointer-events: auto;
+    background: none; cursor: pointer; pointer-events: auto; touch-action: none;
   }
+  /* A wall display has no camera to move by hand: a touch there does what it always did. */
+  .kiosk #world, .kiosk .product, .kiosk .district { touch-action: auto; }
   /* A district's name is painted on the canvas; the button over it lists the jobs there. */
   .district { border-radius: 6px; }
   .district:hover { box-shadow: inset 0 -1.5px 0 var(--muted); }
@@ -462,10 +464,13 @@
       <dt><kbd>M</kbd></dt><dd>map view: the whole island</dd>
       <dt><kbd>F</kbd></dt><dd>follow the job in focus</dd>
       <dt><kbd>T</kbd></dt><dd>tour: move in on whatever just happened</dd>
+      <dt><kbd>+</kbd> <kbd>-</kbd></dt><dd>zoom in and out</dd>
+      <dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dt><dd>move the view, once zoomed in</dd>
+      <dt>Pointer</dt><dd>wheel or pinch to zoom, drag to move, double-click to focus</dd>
       <dt><kbd>S</kbd></dt><dd>sound on or off</dd>
       <dt><kbd>I</kbd></dt><dd>the Items list: every job, with no canvas</dd>
       <dt><kbd>?</kbd></dt><dd>this menu</dd>
-      <dt><kbd>Esc</kbd></dt><dd>close what is open, then back to the map view</dd>
+      <dt><kbd>Esc</kbd></dt><dd>close what is open, then back to the whole island</dd>
     </dl>
     <p class="note" id="menu-note">Choices are remembered in this browser. A link's parameters win: <span id="menu-params">?camera= ?sound=1 ?quality= ?kiosk=1</span>.</p>
   </div>
@@ -519,6 +524,7 @@
 <script src="world/cast.js"></script>
 <script src="world/scene.js"></script>
 <script src="world/props.js"></script>
+<script src="world/camera.js"></script>
 <script src="world/render.js"></script>
 <script src="world/hud.js"></script>
 <script src="world/debug.js"></script>
