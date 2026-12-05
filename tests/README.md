@@ -46,7 +46,12 @@ factory/bin/dashboard        # then open http://127.0.0.1:8000/world.html?demo=1
 `&freeze=<seconds>` holds one still, which is what a screenshot wants: the
 same picture every time. `?debug=1` adds the panel that forces a job to any
 stage or cause, plays any event or sound, cuts the power and shows the frame
-rate, the quality level and what is in each capped pool.
+rate, the quality level and what is in each capped pool. It can also load the
+island: "add a job" sends a new one down the tube to play any scenario (they
+are numbered x01, x02, and so on), and the "bays" row raises or lowers the
+demo's `concurrency`, which is how many benches and lens rings the island
+keeps. The scripted jobs go on as written, about three at work, so a busy
+island at a higher concurrency takes a few added jobs.
 
 The reference screenshots in `docs/assets/world/` were taken with seed 0, in a
 1440 by 900 window. A headless browser is not a dependency of this repo; if

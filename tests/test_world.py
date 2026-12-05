@@ -201,6 +201,9 @@ check("every needs-human step in the demo names its cause, and the five are all 
       all(st.get("cause") for sc in scenarios for st in sc["steps"] if st["stage"] == "needs-human") and causes_named == {c["kind"] for c in tables["alarm"]["causes"]} - {"unknown"}, causes_named)
 check("the debug panel can force a job to any stage, for any cause, cut the power and hold the clock",
       all(x in sources["world/debug.js"] for x in ("demo.force(", "app.power(", "demo.pause(", "demo.step(", "T.alarm.causes", "T.stages")) and "OW.debug.create" in sources["world/main.js"])
+check("and add a demo job of any scenario, and raise or lower the demo's concurrency",
+      all(x in sources["world/debug.js"] for x in ("demo.add(", "demo.concurrency(", "T.demo.scenarios", "T.demo.maxConcurrency", "T.demo.maxExtras"))
+      and 1 <= tables["demo"]["maxExtras"] <= 40 and demo_cfg["concurrency"] < tables["demo"]["maxConcurrency"] <= 12)
 check("the demo runs as a workspace of three repos", len(demo_cfg["repos"]) == 3)
 check("every scenario says what it shows, under a name of its own",
       all(sc.get("what") and sc.get("titles") for sc in scenarios) and len({sc["name"] for sc in scenarios}) == len(scenarios))
@@ -809,6 +812,37 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
   check('workspace mode: three repos, three of the board\'s colors', same([...colors].sort(), T.repoColors.slice(0, 3).sort()), [...colors])
   clock = 5000; r = await demo.poll()
   check('finished demo jobs age: compact, then hidden and counted', r.ok && r.snapshot.jobs.some((x) => x.compact) && r.snapshot.jobs.some((x) => x.done && !x.compact) && r.snapshot.hidden > 0)
+  // The debug panel's other holds on the demo: a job added by hand, and config.json's concurrency.
+  {
+    const at = (name) => T.demo.scenarios.findIndex((sc) => sc.name === name)
+    const plain = D.build(0, 300)
+    const extra = { n: 1, scenario: at('rejected'), start: 298.5 }
+    const withOne = D.build(0, 300, [extra])
+    const mine = withOne.folders.filter((f) => !plain.folders.includes(f))
+    check('an added job is one more folder, numbered apart from the scripted ones', mine.length === 1 && /^x01-/.test(mine[0]) && withOne.folders.length === plain.folders.length + 1, mine)
+    check('and changes nothing about the scripted jobs', [...plain.files].every(([path, text]) => withOne.files.get(path) === text))
+    const stageAt = (t) => { const b = D.build(0, t, [extra]); const j = b.files.get('jobs/' + mine[0] + '/job.json'); return j ? JSON.parse(j).stage : null }
+    check('it arrives at once and walks the scenario it was given', stageAt(300) === 'intake' && stageAt(298.5 + 20) === 'rejected' && JSON.parse(withOne.files.get('jobs/' + mine[0] + '/job.json')).title.startsWith('Demo: '), [stageAt(300), stageAt(318.5)])
+    check('and is tidied away like any other job', stageAt(298.5 + T.demo.keepSeconds + 1) === null && !D.build(0, 298.5 + T.demo.keepSeconds + 1, [extra]).folders.some((f) => f.startsWith('x')))
+    const src = D.createSource({ seed: 0, freeze: 300 })
+    const cfg = async () => JSON.parse(await src.text('config.json')).concurrency
+    check('the demo starts with the concurrency its config has', src.concurrency() === T.demo.config.concurrency && await cfg() === T.demo.config.concurrency && src.extras() === 0)
+    check('the concurrency can be raised and lowered, between 1 and a ceiling', src.concurrency(5) === 5 && await cfg() === 5 && src.concurrency(0) === 1 && await cfg() === 1
+      && src.concurrency(99) === T.demo.maxConcurrency && src.concurrency() === T.demo.maxConcurrency && src.concurrency('many') === T.demo.maxConcurrency)
+    src.concurrency(5)
+    const st = OW.data.createStore({ now: src.now, isColor: () => false, source: src })
+    let seen = await st.poll()
+    let land = OW.state.place(seen.snapshot, null)
+    check('the island keeps a bay for each: benches and lens rings', seen.snapshot.config.concurrency === 5 && land.pads.filter((p) => p.station === 'build').length >= 5 && land.rings.length === 5, land.rings.length)
+    check('adding a job names the scenario it will play; with none named, each in turn', src.add('files') === 'files' && src.add() === T.demo.scenarios[1].name && src.add('no-such-scenario') === T.demo.scenarios[2].name && src.extras() === 3)
+    seen = await st.poll()
+    check('the next poll sees them arrive, like any new job', same(seen.events.map((e) => [e.type, e.job.split('-')[0], e.stage]), [['arrive', 'x01', 'intake'], ['arrive', 'x02', 'intake'], ['arrive', 'x03', 'intake']]), seen.events)
+    let full = 0; for (let i = 0; i < 60; i++) if (src.add() !== null) full++
+    check('only so many can be added at once', src.extras() === T.demo.maxExtras && full === T.demo.maxExtras - 3 && src.add('clean') === null)
+    src.step(T.demo.keepSeconds + 10); await src.list('jobs/')
+    check('and they are forgotten once their folders are gone, so more can be added', src.extras() === 0 && src.add('clean') === 'clean')
+  }
+
   clock = 500000; r = await demo.poll()
   const sizes = demo.cacheSizes()
   check('a long demo run stays small: old job folders go, and the caches with them', r.ok && built().folders.length <= 40 && sizes.rounds + sizes.decisions <= 80, [built().folders.length, sizes])
@@ -1018,7 +1052,7 @@ if node:
     for line in lines:
         name, _, detail = line[5:].partition("  [")
         check(name, line.startswith("PASS "), detail.rstrip("]"))
-    check("the logic checks ran", r.returncode == 0 and len(lines) > 130, (r.stdout + r.stderr)[-2000:])
+    check("the logic checks ran", r.returncode == 0 and len(lines) > 140, (r.stdout + r.stderr)[-2000:])
 else:
     print("SKIP the page's logic checks (data, world state, crew, motion, demo, settings, words, quality, sound): no node on PATH")
 

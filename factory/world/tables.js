@@ -307,6 +307,8 @@
       "minGapSeconds": 24,
       "liveShare": 2.6,
       "keepSeconds": 900,
+      "maxExtras": 24,
+      "maxConcurrency": 8,
       "config": {
         "concurrency": 3,
         "max_rounds": 3,

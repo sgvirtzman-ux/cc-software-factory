@@ -13,9 +13,9 @@
    ?kiosk=1           a wall display: no status, links or menu; starts in Tour;
                       hides the pointer and the controls after three idle
                       seconds; goes fullscreen on the first click
-   ?debug=1           the debug panel: force a demo job to a stage, play an
-                      event or a sound, cut the power, pause the clock, see
-                      the numbers
+   ?debug=1           the debug panel: force a demo job to a stage, add a demo
+                      job, change the demo's concurrency, play an event or a
+                      sound, cut the power, pause the clock, see the numbers
 
    The camera, sound, hum, quality and motion choices made on the page are
    remembered in localStorage; the URL wins (prefs.js). */

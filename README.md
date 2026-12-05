@@ -378,7 +378,7 @@ The URL can set how the page opens, and wins over what was chosen last time
 | `?camera=overview\|tour\|follow` | The camera to start with. |
 | `?sound=1` | Sound on (still silent until the first click or key). |
 | `?quality=auto\|high\|low` | `auto`, the default, draws everything and gives up particles, then glow, then resolution when frames come slowly, and takes them back when it can. `high` always draws everything; `low` never draws glow and keeps particles few. |
-| `?debug=1` | A panel that can force a demo job to any stage or cause, play any event or sound, cut the power, hold the demo's clock, and show the frame rate, the quality level and the world's state. |
+| `?debug=1` | A panel that can force a demo job to any stage or cause, add a demo job of any scenario, raise or lower the demo's concurrency (how many bays the island keeps), play any event or sound, cut the power, hold the demo's clock, and show the frame rate, the quality level and the world's state. |
 
 For a wall TV: `world.html?kiosk=1`, or `world.html?kiosk=1&sound=1` if the
 room wants to hear the siren. Click the page once after it loads: that takes

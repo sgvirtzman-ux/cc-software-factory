@@ -4,7 +4,9 @@
    read-only, and this panel never writes a job file. It takes hold of the demo
    instead (?demo=1): force any job to any stage, into the Alarm Bay for any of
    the causes, and back out of it by any of the ways a person resolves one;
-   pause the demo's clock or step it. With or without the demo it can cut the
+   pause the demo's clock or step it; add a job that arrives now and plays any
+   scenario; raise or lower the demo's concurrency, which is how many bays the
+   island keeps. With or without the demo it can cut the
    power (every read fails, as when the server stops) and give it back; play
    any event on a job as if a poll had just seen it (a gate result, a verdict,
    the approver's stamp, a new round, a cost), which shows and sounds the
@@ -47,10 +49,13 @@
     const demo = app.demo
     const jobs = el('select', { 'aria-label': 'Job', disabled: !demo })
     const stages = el('select', { 'aria-label': 'Stage', disabled: !demo }, STAGES.map((s) => el('option', { value: s, text: s })))
+    const scenario = el('select', { 'aria-label': 'Scenario for the job to add', disabled: !demo },
+      el('option', { value: '', text: 'each scenario in turn' }), T.demo.scenarios.map((sc) => el('option', { value: sc.name, text: sc.name, title: sc.what })))
+    const concurrency = el('span', { text: '' })
     const numbers = el('div', { 'aria-live': 'off' })
     const state = el('pre')
     const details = el('details', {}, el('summary', { text: 'world state' }), state)
-    const button = (text, onclick, extra) => el('button', { type: 'button', text, onclick, disabled: extra && extra.disabled, 'aria-pressed': extra && extra.pressed })
+    const button = (text, onclick, extra) => el('button', { type: 'button', text, onclick, disabled: extra && extra.disabled, 'aria-pressed': extra && extra.pressed, 'aria-label': extra && extra.label })
 
     // Move the chosen job, by rewriting the demo's files for it; the next poll sees it like any other change.
     function force(stage, cause) {
@@ -67,6 +72,13 @@
     // The page's sounds only play with sound on (S, or the Sound pill): this panel doesn't get round that.
     const sounds = () => !app.audio.state().enabled
 
+    // A new job, down the tube now. The scripted jobs go on as they were.
+    const add = button('add a job', () => { demo.add(scenario.value); app.poll(); refresh() }, { disabled: !demo })
+    // config.json's concurrency: the island keeps that many bays. It doesn't change how many scripted jobs are at work.
+    const bays = (by) => { demo.concurrency(demo.concurrency() + by); app.poll(); refresh() }
+    const fewer = button('\u2212', () => bays(-1), { disabled: !demo, label: 'Lower the concurrency: one bay fewer' })
+    const more = button('+', () => bays(1), { disabled: !demo, label: 'Raise the concurrency: one bay more' })
+
     const power = button('cut the power', () => { app.power(!app.cut); power.setAttribute('aria-pressed', String(app.cut)); power.textContent = app.cut ? 'give it back' : 'cut the power' }, { pressed: 'false' })
     const pause = button('pause', () => { demo.pause(!demo.paused); pause.textContent = demo.paused ? 'run' : 'pause'; app.poll() }, { disabled: !demo })
 
@@ -75,6 +87,8 @@
       numbers,
       el('div', { class: 'row' }, el('span', { text: 'power' }), power),
       el('div', { class: 'row' }, el('span', { text: 'job' }), jobs, stages, button('force', () => force(stages.value, null), { disabled: !demo }), button('release', () => force(null), { disabled: !demo })),
+      el('div', { class: 'row' }, el('span', { text: 'add' }), scenario, add),
+      el('div', { class: 'row' }, el('span', { text: 'bays' }), fewer, concurrency, more),
       el('div', { class: 'row' }, el('span', { text: 'escalate' }), CAUSES.map((c) => button(c, () => force('needs-human', c), { disabled: !demo }))),
       el('div', { class: 'row' }, el('span', { text: 'resolve' }), RESOLVE.map(([name, stage]) => button(name, () => force(stage, null), { disabled: !demo }))),
       el('div', { class: 'row' }, el('span', { text: 'clock' }), pause, button('+5 s', () => { demo.step(5); app.poll() }, { disabled: !demo }), button('+30 s', () => { demo.step(30); app.poll() }, { disabled: !demo })),
@@ -90,6 +104,15 @@
     function refresh() {
       const snapshot = app.snapshot
       const i = app.inspect()
+      if (demo) {
+        const [n, held] = [demo.concurrency(), demo.extras()]
+        concurrency.textContent = `concurrency ${n}`
+        fewer.disabled = n <= 1
+        more.disabled = n >= T.demo.maxConcurrency
+        // The demo holds only so many added jobs at once; each is tidied away like any other, in time.
+        add.disabled = held >= T.demo.maxExtras
+        add.title = `${held} of ${T.demo.maxExtras} added jobs on the island`
+      }
       if (snapshot) {
         const ids = snapshot.jobs.map((v) => v.id)
         if (jobs.dataset.shown !== ids.join()) {
@@ -116,7 +139,7 @@
         `pools ${Object.entries(i.pools).map(([k, v]) => `${k} ${Array.isArray(v) ? v.join('/') : v}`).join(', ')}`,
         `sound ${sounds() ? 'off' : `on${app.audio.state().unlocked ? '' : ' (waiting for a click)'}, ${app.audio.state().sounding} sounding`}`,
         `news ${app.news().announcer.waiting} to say, ${app.news().announcer.dropped} dropped`,
-        demo ? `clock ${demo.seconds().toFixed(0)} s${demo.paused ? ' (paused)' : ''}, forced ${demo.forced().size}` : null,
+        demo ? `clock ${demo.seconds().toFixed(0)} s${demo.paused ? ' (paused)' : ''}, forced ${demo.forced().size}, added ${demo.extras()}` : null,
       ].filter(Boolean).join(' · ')
       if (details.open) {
         state.textContent = JSON.stringify({
