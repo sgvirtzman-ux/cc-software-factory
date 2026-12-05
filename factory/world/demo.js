@@ -65,7 +65,7 @@
 
   // The reviewers the factory's route would pick, in its order.
   function route(risk, surfaces, deliverable) {
-    const reviewers = { ...D.config.routing[risk] }
+    const reviewers = { ...D.config.review_routing[risk] }
     for (const s of [...surfaces, ...(D.config.deliverable_surfaces[deliverable] || [])]) Object.assign(reviewers, D.config.surface_reviewers[s])
     return { reviewers, advisory: D.config.advisory_reviewers.filter((r) => r in reviewers) }
   }
@@ -265,7 +265,7 @@
     job.ended = TERMINAL.has(stage) ? job.ended || stamp(seconds) : null
     if (!ROUNDLESS.has(stage) && !job.round) job.round = 1
     if (!job.intake) job.intake = { decision: 'ACCEPT', rescoped: false, risk: 'low', repo: job.repo, surfaces: [] }
-    if (!job.agents) job.agents = { reviewers: { ...D.config.routing.low } }
+    if (!job.agents) job.agents = { reviewers: { ...D.config.review_routing.low } }
     if (stage === 'needs-human') {
       built.files.set(`jobs/${id}/decision.md`, escalation(cause || 'unknown', job.round))
       if (cause === 'builder-blocked') built.files.set(`jobs/${id}/build.md`, blockedBuild())

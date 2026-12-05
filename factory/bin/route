@@ -12,7 +12,7 @@ __doc__ = """Map intake's risk and surfaces to the job's agent set.
 Usage: route <job-id>
 
 Reads `risk`, `surfaces` and `deliverable` from intake.md (through job.json),
-looks them up in config.json's `routing` and `surface_reviewers` tables, and
+looks them up in config.json's `review_routing` and `surface_reviewers` tables, and
 records the result in job.json with `job agents`. Prints the agent set.
 
 `deliverable_surfaces` adds surfaces by deliverable, whatever intake wrote: a
@@ -53,8 +53,10 @@ def main(argv):
         die(res.stderr.strip())
     job = json.loads((FACTORY / "jobs" / job_id / "job.json").read_text(encoding="utf-8"))
     intake = job["intake"] or die(f"{job_id} has no intake.md")
-    risk = CONFIG["routing"].get(intake["risk"]) or die(
-        f"risk {intake['risk']!r} isn't in config.json routing ({', '.join(CONFIG['routing'])})")
+    if "review_routing" not in CONFIG:
+        die("config.json has no review_routing section")
+    risk = CONFIG["review_routing"].get(intake["risk"]) or die(
+        f"risk {intake['risk']!r} isn't in config.json review_routing ({', '.join(CONFIG['review_routing'])})")
     reviewers = dict(risk)
     surfaces = list(intake["surfaces"])
     for surface in CONFIG.get("deliverable_surfaces", {}).get(intake.get("deliverable", "code"), []):

@@ -252,7 +252,7 @@ Intake, spec-writer, builder and approver run on their frontmatter model
 names another; an agent it doesn't list keeps its frontmatter model. The
 orchestrator asks `factory/bin/job model <agent>` before each spawn. A
 reviewer key in `agent_models` is ignored with a warning: reviewers' models
-come from `routing` and `surface_reviewers`.
+come from `review_routing` and `surface_reviewers`.
 
 A low-risk change with no UI runs one Sonnet reviewer. Routing is visible in
 one file and changes without touching a prompt: the reviewers' frontmatter

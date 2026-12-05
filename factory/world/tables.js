@@ -324,7 +324,7 @@
         "done_compact_days": 0.002,
         "done_hide_days": 0.006,
         "repos": { "calc-core": {}, "calc-web": {}, "calc-cli": {} },
-        "routing": {
+        "review_routing": {
           "low": { "code": "sonnet" },
           "medium": { "code": "sonnet", "silent-failures": "sonnet" },
           "high": { "code": "opus", "silent-failures": "sonnet" }

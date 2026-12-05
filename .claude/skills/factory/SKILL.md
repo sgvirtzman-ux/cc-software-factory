@@ -67,7 +67,7 @@ own checkouts stay the user's: you and the agents never change them except
 through the scripts. `factory/jobs/` is runtime state.
 
 ```
-<root>/factory/config.json                     concurrency, rounds, labels, routing, prices
+<root>/factory/config.json                     concurrency, rounds, labels, review_routing, prices
 <root>/factory/checks.sh                       the repo's checks; the gate runs them
 <root>/factory/checks/<repo>.sh                in a workspace, each repo's checks
 <root>/factory/bin/job                         the only writer of job.json
@@ -102,7 +102,7 @@ agent and for the human, not for you. Your context has to last the whole run.
 Spawn every agent with the Agent tool, in the background, with
 `subagent_type` set to the agent's name. Pass `model` from `job.json`
 `agents` for the reviewers, every time: their frontmatter names none, so
-`config.json` routing is the only place their model is set. Before every
+`config.json` `review_routing` is the only place their model is set. Before every
 spawn of intake, spec-writer, builder or approver (a new builder in a later
 round or session, intake again after needs-info, and any respawn on resume
 too), run `factory/bin/job model <agent>`. If it prints a model, pass it as
