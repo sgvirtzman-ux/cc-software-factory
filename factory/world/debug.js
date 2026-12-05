@@ -5,9 +5,13 @@
    instead (?demo=1): force any job to any stage, into the Alarm Bay for any of
    the causes, and back out of it by any of the ways a person resolves one;
    pause the demo's clock or step it. With or without the demo it can cut the
-   power (every read fails, as when the server stops) and give it back, and it
-   shows the numbers: frames a second, the transit queue, the alarm, the bays,
-   and the world's authoritative state as JSON.
+   power (every read fails, as when the server stops) and give it back; play
+   any event on a job as if a poll had just seen it (a gate result, a verdict,
+   the approver's stamp, a new round, a cost), which shows and sounds the
+   event and changes nothing; play each sound; pin the quality level. And it
+   shows the numbers: frames a second and the script's share of each, the
+   quality level, the transit queue, the alarm, the bays, the pools that are
+   capped, and the world's authoritative state as JSON.
 
    Built from DOM nodes and text; nothing here is markup from job data. */
 (function (OW) {
@@ -15,6 +19,17 @@
   const STAGES = T.stages.map((s) => s.stage)
   const CAUSES = T.alarm.causes.map((c) => c.kind)
   const RESOLVE = [['feedback', 'build'], ['reject', 'rejected'], ['merged', 'merged']]
+  const SOUNDS = Object.keys(T.sound.sounds)
+  // An event to play on a job, as the data layer would have made it. (view) -> event
+  const EVENTS = [
+    ['gate PASS', (v) => ({ type: 'gate-result', job: v.id, round: v.round || 1, result: 'PASS' })],
+    ['gate FAIL', (v) => ({ type: 'gate-result', job: v.id, round: v.round || 1, result: 'FAIL' })],
+    ['verdict PASS', (v) => ({ type: 'verdict', job: v.id, round: v.round || 1, reviewer: v.reviewers[0] || 'code', verdict: 'PASS', advisory: false })],
+    ['verdict CHANGES', (v) => ({ type: 'verdict', job: v.id, round: v.round || 1, reviewer: v.reviewers[0] || 'code', verdict: 'CHANGES', advisory: false })],
+    ['approve', (v) => ({ type: 'decision', job: v.id, decision: 'APPROVE' })],
+    ['new round', (v) => ({ type: 'new-round', job: v.id, round: (v.round || 1) + 1 })],
+    ['coin', (v) => ({ type: 'coin', job: v.id, from: v.cost, to: v.cost + 0.1 })],
+  ]
 
   function el(tag, props, ...children) {
     const node = document.createElement(tag)
@@ -44,6 +59,14 @@
       app.poll()
     }
 
+    // Show an event on the chosen job. The job's files are not touched.
+    function play(make) {
+      const view = app.snapshot && app.snapshot.byId.get(jobs.value)
+      if (view) app.play(make(view))
+    }
+    // The page's sounds only play with sound on (S, or the Sound pill): this panel doesn't get round that.
+    const sounds = () => !app.audio.state().enabled
+
     const power = button('cut the power', () => { app.power(!app.cut); power.setAttribute('aria-pressed', String(app.cut)); power.textContent = app.cut ? 'give it back' : 'cut the power' }, { pressed: 'false' })
     const pause = button('pause', () => { demo.pause(!demo.paused); pause.textContent = demo.paused ? 'run' : 'pause'; app.poll() }, { disabled: !demo })
 
@@ -55,7 +78,11 @@
       el('div', { class: 'row' }, el('span', { text: 'escalate' }), CAUSES.map((c) => button(c, () => force('needs-human', c), { disabled: !demo }))),
       el('div', { class: 'row' }, el('span', { text: 'resolve' }), RESOLVE.map(([name, stage]) => button(name, () => force(stage, null), { disabled: !demo }))),
       el('div', { class: 'row' }, el('span', { text: 'clock' }), pause, button('+5 s', () => { demo.step(5); app.poll() }, { disabled: !demo }), button('+30 s', () => { demo.step(30); app.poll() }, { disabled: !demo })),
-      demo ? null : el('div', { text: 'Forcing jobs and the clock need ?demo=1: the real factory is read-only.' }),
+      el('div', { class: 'row' }, el('span', { text: 'event' }), EVENTS.map(([name, make]) => button(name, () => play(make)))),
+      el('div', { class: 'row' }, el('span', { text: 'sound' }), SOUNDS.map((name) => button(name, () => app.audio.play(name))),
+        button('siren', () => app.audio.siren()), button('short siren', () => app.audio.siren({ short: true })), button('quiet', () => app.audio.quiet())),
+      el('div', { class: 'row' }, el('span', { text: 'quality' }), OW.quality.MODES.map((mode) => button(mode, () => app.set('quality', mode)))),
+      demo ? null : el('div', { text: 'Forcing jobs and the clock need ?demo=1: the real factory is read-only. Events play on real jobs too: they show, and change nothing.' }),
       details,
     ].filter(Boolean))
     root.hidden = false
@@ -78,13 +105,17 @@
       const bays = world.pads.filter((p) => p.station === 'build')
       const live = i.alarm.incidents.map((x) => `${x.job.split('-')[0]} ${x.phase}`).join(', ')
       numbers.textContent = [
-        `${i.fps} fps`,
+        `${i.fps} fps, ${i.frameMs.toFixed(1)} ms of script a frame`,
+        `quality ${i.quality.mode}: ${i.quality.name} (screen ${i.quality.refresh} Hz), canvas ${i.canvas.width}x${i.canvas.height}`,
         `queue ${i.queue.active} playing, ${i.queue.waiting} waiting`,
         `bays ${bays.filter((p) => !p.free).length}/${bays.length}`,
         `alarm ${i.alarm.waiting ? `on, ${i.alarm.waiting} waiting` : 'calm'}${live ? ` (${live})` : ''}`,
         `siren ${i.alarm.siren.toFixed(2)}, wash ${i.alarm.haze.toFixed(2)}`,
         `power ${i.power.on ? 'on' : 'out'} ${Math.round(i.power.run * 100)}%`,
-        `camera ${i.tour.on ? 'tour' : 'overview'} x${i.look.f.toFixed(2)}`,
+        `camera ${i.tour.mode}${i.tour.mode === 'follow' && i.tour.follow ? ` ${i.tour.follow.split('-')[0]}` : ''} x${i.look.f.toFixed(2)}`,
+        `pools ${Object.entries(i.pools).map(([k, v]) => `${k} ${Array.isArray(v) ? v.join('/') : v}`).join(', ')}`,
+        `sound ${sounds() ? 'off' : `on${app.audio.state().unlocked ? '' : ' (waiting for a click)'}, ${app.audio.state().sounding} sounding`}`,
+        `news ${app.news().announcer.waiting} to say, ${app.news().announcer.dropped} dropped`,
         demo ? `clock ${demo.seconds().toFixed(0)} s${demo.paused ? ' (paused)' : ''}, forced ${demo.forced().size}` : null,
       ].filter(Boolean).join(' · ')
       if (details.open) {

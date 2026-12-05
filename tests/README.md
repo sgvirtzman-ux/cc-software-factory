@@ -29,8 +29,75 @@ python3 tests/test_workspace.py       # one suite, with each check printed
 | `test_reviewers.py` | Reviewer routing: risk and surfaces pick the reviewers, files jobs always get `db`, advisory reviewers' CHANGES never send a job back or block approval (but the round waits for them), a reviewer taken off `advisory_reviewers` blocks again; every routed reviewer has a matching agent file, intake surface, dashboard entry and world-page entry |
 | `test_windows.py` | Python launcher, msvcrt locking, Git Bash vs WSL, all simulated |
 | `test_dashboard.py` | `factory/bin/dashboard`: localhost only, already running, port taken |
-| `test_world.py` | Opal Works (`factory/world.html`): served under its own title; no network, no ES modules, no markup built from job text; its stages, transitions, columns, chip labels, repo colors and reviewers agree with `factory/bin/job`, `config.json` and the board; no color but the board's tokens, their ramps, the repo colors and skin; every reviewer has a lens station, a prop and a motion; the demo's scenarios are legal walks that cover every stage and every case the world draws. With `node` on PATH, its data, world-state and motion layers also run with no browser: each job once at its stage's district, unknown stages, done aging, repo colors, events from diffing polls, a server that goes away, the transit queue; the crew (on shift when a stage starts, off it when it ends; reviewers only at routed stations, the rest under dust sheets; a reviewer gone when its file lands), the people, a product's facets and seals; each demo scenario walked through the same data layer; the alarm (every escalated job on a pad slot of its own, with its cause; the timeline of an escalation; the settled beacon; the power going out and coming back left to right; what the Tour camera watches). The alarm's limits are checked from the plain numbers in `tables.js`, with or without `node`: the accident, the siren and the rescue start in that order and end inside ten seconds, the settled beacon pulses once a second at most, nothing flashes more than three times a second, no full-screen light changes by more than a tenth in one frame, and the hand-off pad never uses the alarm. Without `node` the logic checks are skipped and the suite says so |
+| `test_world.py` | Opal Works (`factory/world.html`): served under its own title; no network, no ES modules, no markup built from job text; its stages, transitions, columns, chip labels, repo colors and reviewers agree with `factory/bin/job`, `config.json` and the board; no color but the board's tokens, their ramps, the repo colors and skin; every reviewer has a lens station, a prop and a motion; the demo's scenarios are legal walks that cover every stage and every case the world draws. With `node` on PATH, its data, world-state and motion layers also run with no browser: each job once at its stage's district, unknown stages, done aging, repo colors, events from diffing polls, a server that goes away, the transit queue; the crew (on shift when a stage starts, off it when it ends; reviewers only at routed stations, the rest under dust sheets; a reviewer gone when its file lands), the people, a product's facets and seals; each demo scenario walked through the same data layer; the alarm (every escalated job on a pad slot of its own, with its cause; the timeline of an escalation; the settled beacon; the power going out and coming back left to right; what the Tour camera watches). The alarm's limits are checked from the plain numbers in `tables.js`, with or without `node`: the accident, the siren and the rescue start in that order and end inside ten seconds, the settled beacon pulses once a second at most, nothing flashes more than three times a second, no full-screen light changes by more than a tenth in one frame, and the hand-off pad never uses the alarm. Sound is held the same way, from the notes in `tables.js`: every sound synthesized and none a file, the siren the quietest and six seconds at most, a six-note jingle of its own, one `AudioContext` made in one place and only from a click or a key; under `node`, on a stand-in for the browser's audio, nothing plays before it is turned on and unlocked, never many sounds at once, a hidden tab is silent. Settings: the URL wins over what was remembered, a kiosk starts in Tour, a `localStorage` that throws breaks nothing. Accessibility: HUD text at 4.5:1 on every plate, a cyan focus ring on every control, the keys and the Menu that lists them, less motion by the system's setting or the Menu's, one polite live region fed by an announcer that speaks every event in plain words and never faster than once every three seconds. Performance: quality gives up particles, then glow, then resolution, steps back up when frames come easily, undoes a step that made things worse and leaves a 30 Hz screen alone; particles, effects, crew, the ticker and the announcer are capped. The docs: `INSTALL.md` lists every file of the page and the README's screenshots exist. Without `node` the logic checks are skipped and the suite says so |
 | `test_github.py` | Regression: the GitHub Issues + PRs setup behaves exactly as at a git ref (default `HEAD`) |
+
+## Looking at Opal Works
+
+`test_world.py` holds the world page to what can be checked without a browser.
+How it looks, sounds and moves is checked by eye, in the demo, which needs no
+jobs and no network:
+
+```bash
+factory/bin/dashboard        # then open http://127.0.0.1:8000/world.html?demo=1
+```
+
+`&seed=<n>` makes a run repeatable, `&at=<seconds>` starts it at a moment and
+`&freeze=<seconds>` holds one still, which is what a screenshot wants: the
+same picture every time. `?debug=1` adds the panel that forces a job to any
+stage or cause, plays any event or sound, cuts the power and shows the frame
+rate, the quality level and what is in each capped pool.
+
+The reference screenshots in `docs/assets/world/` were taken with seed 0, in a
+1440 by 900 window. A headless browser is not a dependency of this repo; if
+Playwright is on the machine, this takes the still ones again (the server
+running, as above):
+
+```js
+// node shots.js    (run from the repo's root)
+const { chromium } = require('playwright')
+const SHOTS = {
+  overview: 'freeze=285',        // six lens stations staffed, a settled alarm, a reject in the chute
+  handoff: 'freeze=210',         // a files job (a canister) on the Hand-off Pad, the courier waiting
+  'unknown-stage': 'freeze=670', // a stage the page doesn't know: the banner and the error plate
+  kiosk: 'freeze=285&kiosk=1',
+}
+;(async () => {
+  const browser = await chromium.launch()
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  for (const [name, query] of Object.entries(SHOTS)) {
+    await page.goto(`http://127.0.0.1:8000/world.html?demo=1&seed=0&${query}`)
+    await page.waitForTimeout(1500)
+    await page.screenshot({ path: `docs/assets/world/${name}.jpg`, type: 'jpeg', quality: 86 })
+  }
+  await browser.close()
+})()
+```
+
+The others need a hand on the page. `menu.jpg` and `items.jpg` are
+`freeze=285` with the Menu (`?`) and the Items list (`I`) open; `follow.jpg`
+is the same moment with job 007 opened and `F` pressed. `siren.jpg` is
+`at=684`, about ten seconds in, while job 017's siren is on. `outage.jpg` is
+`at=285&debug=1` a few seconds after "cut the power", with the panel cropped
+out (or `OpalWorks.app.power(true)` in the console, without it).
+
+What to look for, whenever the page changes:
+
+- **The alarm** (`at=684`, or the debug panel's "escalate" row): the accident,
+  then the siren, then the rescue, in that order and over inside ten seconds;
+  one slowly turning cone of light, never a flash; calm again within five
+  seconds of the job leaving the Alarm Bay.
+- **Sound** (`&sound=1`): nothing on page load, whatever the URL says; the
+  siren after the first click, six seconds, then silence while the job waits.
+- **Less motion** (the Menu's switch, or the system's setting): no shake, no
+  bursts, no travelling camera, nobody walking; the plate, the alerts and the
+  ticker still say what happened.
+- **Keys**: `Tab` to a job, `Enter`, `Esc`, then `M`, `F`, `T`, `S`, `I`, `?`.
+- **Frame rate** (`?debug=1`): 60 frames a second at 1080p with three live
+  jobs and the alarm on; with `?quality=auto` on a slow machine the level
+  steps down through particles, glow and resolution, and says so.
+- **A long run** (`?demo=1&speed=50`, left for half an hour): the debug
+  panel's pools stay under their caps and the browser's memory stays flat.
 
 Before committing a change to `factory/`, run `python3 tests/run_all.py`: every
 suite must pass and the regression must report "all the same". A deliberate

@@ -31,7 +31,7 @@
     --line: #1e2539;
     --text: #eceef4;
     --muted: #8b91a7;
-    --faint: #5a6178;
+    --faint: #5a6178; /* hairlines and marks only: too dim for words on these plates */
     --active: var(--opal-cyan);
     --pass: #4ade80;
     --changes: #fbbf24;
@@ -109,7 +109,7 @@
   .alert:hover { background: var(--card-hover); }
   .alert.human { border-left-color: var(--human); }
   .alert .do { font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
-  .alerts .more { font-family: var(--mono); font-size: 11px; color: var(--faint); padding-left: 4px; }
+  .alerts .more { font-family: var(--mono); font-size: 11px; color: var(--muted); padding-left: 4px; }
 
   /* The factory can't be read: a lantern swings from the top of the page with the reason. */
   .outage {
@@ -148,7 +148,33 @@
   .corner.bottom-right { bottom: 16px; right: 16px; }
   .corner.bottom-left { bottom: 16px; left: 16px; }
   .pill[aria-pressed="true"] { background: linear-gradient(var(--card-hover), var(--card-hover)) padding-box, var(--hairline) border-box; box-shadow: 0 0 14px -3px var(--opal-cyan); }
+  /* Pressed is said by a mark as well as by the glow. */
+  .pill[aria-pressed="true"]::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; vertical-align: 1px; background: var(--active); }
+  .pill:disabled { opacity: .5; cursor: default; }
+  .cameras { display: flex; gap: 6px; }
   .camera { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+
+  /* Bottom centre: the last few things that happened, in plain words. */
+  .ticker {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); margin: 0; padding: 0; list-style: none;
+    display: grid; gap: 2px; justify-items: center; width: max-content; max-width: min(520px, calc(100vw - 760px)); pointer-events: none;
+    font-family: var(--mono); font-size: 12px; color: var(--muted); text-align: center;
+  }
+  .ticker li {
+    max-width: 100%; padding: 1px 10px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    background: color-mix(in srgb, var(--charcoal) 88%, transparent);
+  }
+  .ticker li:last-child { color: var(--text); }
+  .ticker li.human { color: color-mix(in srgb, var(--human) 62%, #fff); }
+  .ticker .at { margin-right: 8px; color: var(--muted); }
+  @media (max-width: 1180px) { .ticker { bottom: 60px; max-width: calc(100vw - 32px); } }
+
+  /* ?kiosk=1, a wall display: no status, links or menu; the controls and the pointer go when nobody is at it. */
+  .kiosk .status, .kiosk #board-link, .kiosk #menu-toggle { display: none; }
+  .kiosk .corner.bottom-left, .kiosk .corner.bottom-right { transition: opacity .4s; }
+  .kiosk.idle, .kiosk.idle * { cursor: none !important; }
+  .kiosk.idle .corner.bottom-left:not(:focus-within), .kiosk.idle .corner.bottom-right:not(:focus-within) { opacity: 0; pointer-events: none; }
+  .kiosk .ticker { bottom: 18px; max-width: min(720px, calc(100vw - 32px)); font-size: 14px; }
 
   /* ?debug=1: take hold of the demo, cut the power, see the numbers. */
   .debug {
@@ -156,9 +182,9 @@
     padding: 10px 12px 12px; border: 1px dashed var(--faint); border-radius: 10px; background: var(--panel);
     font-family: var(--mono); font-size: 11px; color: var(--muted); display: grid; gap: 8px;
   }
-  .debug h2 { margin: 0; font: inherit; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+  .debug h2 { margin: 0; font: inherit; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
   .debug .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-  .debug .row > span:first-child { width: 56px; color: var(--faint); }
+  .debug .row > span:first-child { width: 56px; color: var(--muted); }
   .debug button, .debug select {
     font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 5px; padding: 2px 7px; cursor: pointer;
   }
@@ -197,7 +223,7 @@
   }
 
   /* Items: every job as a list. It needs no canvas. */
-  .tray, .panel {
+  .tray, .panel, .menu {
     position: fixed; right: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
     box-shadow: 0 16px 40px -12px #000;
   }
@@ -211,7 +237,7 @@
   .tray table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
   .tray th {
     position: sticky; top: 0; background: var(--panel); padding: 7px 10px; text-align: left;
-    font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint);
+    font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
   }
   .tray td { padding: 6px 10px; border-top: 1px solid var(--line); vertical-align: middle; color: var(--muted); }
   .tray tbody tr { cursor: pointer; }
@@ -225,7 +251,7 @@
   .tray .round .r { display: none; }
   .tray .cells { flex-wrap: nowrap; }
   .tray .chip { flex: 0 0 auto; padding: 2px 6px; }
-  .note { margin: 0; padding: 8px 16px 10px; font-size: 12px; color: var(--faint); }
+  .note { margin: 0; padding: 8px 16px 10px; font-size: 12px; color: var(--muted); }
   .note:empty { display: none; }
   .bad { color: var(--human); }
   .close {
@@ -233,6 +259,29 @@
     background: none; cursor: pointer; color: var(--muted); font-size: 17px; line-height: 1;
   }
   .close:hover { color: var(--text); border-color: var(--muted); }
+
+  /* The Menu: settings, what the shapes mean, the keys. */
+  .menu { top: 62px; width: min(400px, calc(100vw - 32px)); max-height: calc(100vh - 78px); display: grid; grid-template-rows: auto 1fr; }
+  .menu header { display: flex; align-items: center; padding: 10px 12px 8px 16px; border-bottom: 1px solid var(--line); }
+  .menu h2 { margin: 0; font-size: 13px; font-weight: 600; }
+  .menu h2:focus { outline: none; }
+  .menu-body { overflow-y: auto; min-height: 0; padding: 4px 16px 14px; }
+  .menu h3 { margin: 14px 0 6px; font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .setting { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0; padding: 4px 0; border: 0; font-size: 13px; }
+  .setting legend { float: left; padding: 0; width: 64px; }
+  .setting small { flex-basis: 100%; padding-left: 24px; font-size: 11.5px; color: var(--muted); }
+  fieldset.setting small { padding-left: 0; }
+  .setting input { accent-color: var(--opal-cyan); margin: 0 4px 0 0; }
+  .setting label { margin-right: 10px; white-space: nowrap; }
+  .legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; font-size: 12.5px; color: var(--muted); }
+  .legend li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; }
+  .legend canvas { width: 20px; height: 20px; }
+  .legend b { color: var(--text); font-weight: 600; }
+  .keys { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: 12.5px; color: var(--muted); }
+  .keys dt { font-family: var(--mono); font-size: 11px; color: var(--text); }
+  .keys dd { margin: 0; }
+  kbd { padding: 0 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--card); font: inherit; }
+  .menu .note { padding: 12px 0 0; }
 
   /* The job panel: what the board's card says, and the way to its drawer. */
   .panel { top: 62px; width: min(380px, calc(100vw - 32px)); max-height: calc(100vh - 78px); overflow-y: auto; padding: 16px 18px 18px; }
@@ -252,13 +301,14 @@
   .rounds .note { padding: 2px 0 0; }
   .round { display: flex; align-items: center; gap: 4px; }
   .round .cells { flex: 1; display: flex; flex-wrap: wrap; gap: 4px; }
-  .round .r { font-family: var(--mono); font-size: 10px; color: var(--faint); width: 20px; }
+  .round .r { font-family: var(--mono); font-size: 10px; color: var(--muted); width: 20px; }
   .chip {
     flex: 1; text-align: center; font-family: var(--mono); font-size: 10px; white-space: nowrap;
-    padding: 2px 4px; border-radius: 4px; border: 1px dashed var(--faint); color: var(--faint);
+    padding: 2px 4px; border-radius: 4px; border: 1px dashed var(--faint); color: var(--muted);
   }
   .chip .mark { margin-right: 3px; }
-  .chip.wait { animation: breathe 1.6s ease-in-out infinite; }
+  /* Being worked on right now: brighter than the rest, so its slow pulse never dips below what can be read. */
+  .chip.wait { color: var(--text); border-color: var(--muted); animation: breathe 1.6s ease-in-out infinite; }
   .chip.PASS { border: 1px solid transparent; color: var(--pass); background: color-mix(in srgb, var(--pass) 14%, transparent); }
   .chip.CHANGES { border: 1px solid transparent; color: var(--changes); background: color-mix(in srgb, var(--changes) 16%, transparent); }
   .chip.FAIL { border: 1px solid transparent; color: var(--human); background: color-mix(in srgb, var(--human) 16%, transparent); }
@@ -279,12 +329,18 @@
   .noscript { position: fixed; inset: auto 16px 16px; color: var(--muted); }
 
   @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
-  @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
-  @media (prefers-reduced-motion: reduce) { .coin.now, .chip.wait, .alerts-head.human .lamp, .outage { animation: none; } }
+  @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+  /* Less motion, asked for by the system's setting or the Menu's: nothing pulses, swings or fades. */
+  @media (prefers-reduced-motion: reduce) {
+    .coin.now, .chip.wait, .alerts-head.human .lamp, .outage { animation: none; }
+    .kiosk .corner.bottom-left, .kiosk .corner.bottom-right { transition: none; }
+  }
+  .less-motion .coin.now, .less-motion .chip.wait, .less-motion .alerts-head.human .lamp, .less-motion .outage { animation: none; }
+  .less-motion.kiosk .corner.bottom-left, .less-motion.kiosk .corner.bottom-right { transition: none; }
 
   /* No canvas to draw on: the list is the page. */
   .no-canvas { overflow: auto; }
-  .no-canvas #world, .no-canvas .products, .no-canvas .corner.bottom-right, .no-canvas .corner.bottom-left, .no-canvas #items-close { display: none; }
+  .no-canvas #world, .no-canvas .products, .no-canvas .corner.bottom-right, .no-canvas .corner.bottom-left, .no-canvas #items-close, .no-canvas .ticker { display: none; }
   .no-canvas .left { position: static; margin: 16px; }
   .no-canvas .tray { position: static; width: auto; max-height: none; margin: 16px; }
 
@@ -294,7 +350,11 @@
     .plate-title { font-size: 17px; }
     .corner.top-right { top: 12px; right: 12px; left: 12px; justify-content: flex-end; }
     .panel { top: 12px; right: 12px; max-height: calc(100vh - 24px); }
+    .menu { top: 52px; right: 12px; max-height: calc(100vh - 64px); }
     .tray { right: 12px; }
+    .corner.bottom-left { bottom: 12px; left: 12px; right: 12px; flex-wrap: wrap; gap: 6px; }
+    .corner.bottom-right { bottom: 58px; right: 12px; }
+    .camera, .ticker { display: none; }
   }
 </style>
 </head>
@@ -324,12 +384,14 @@
     <ul id="alerts-list"></ul>
   </nav>
 </div>
-<div class="sr" id="alerts-live" role="status" aria-live="polite"></div>
+<!-- What just happened, for a screen reader: one sentence at a time, no faster than one every three seconds. -->
+<div class="sr" id="live" role="status" aria-live="polite"></div>
 
 <nav class="corner top-right" aria-label="Opal Works">
   <span class="demo-tag" id="demo-tag" hidden title="Scripted jobs, not the real factory">Demo</span>
   <span class="status" id="status">connecting…</span>
-  <a class="pill" href="dashboard.html" title="The board: run the factory from there">Board</a>
+  <a class="pill" id="board-link" href="dashboard.html" title="The board: run the factory from there">Board</a>
+  <button class="pill" id="menu-toggle" type="button" aria-expanded="false" aria-controls="menu" title="Settings, what the shapes mean, the keys (?)">Menu</button>
 </nav>
 <div id="banner" class="banners" role="alert"></div>
 <div class="outage" id="outage" role="alert" hidden>
@@ -340,14 +402,63 @@
 </div>
 
 <div class="corner bottom-left">
-  <button class="pill" id="tour-toggle" type="button" aria-pressed="false" title="Tour: the camera moves in on whatever just happened (T)">Tour</button>
+  <div class="cameras" role="group" aria-label="Camera">
+    <button class="pill" id="camera-overview" type="button" aria-pressed="true" title="Map view: the whole island (M)">Map view</button>
+    <button class="pill" id="camera-follow" type="button" aria-pressed="false" title="Follow: the camera stays with one job (F)">Follow</button>
+    <button class="pill" id="camera-tour" type="button" aria-pressed="false" title="Tour: the camera moves in on whatever just happened (T)">Tour</button>
+  </div>
   <span class="camera" id="camera-mode">overview</span>
 </div>
 <aside class="debug" id="debug" aria-label="Debug" hidden></aside>
 
 <div class="corner bottom-right">
-  <button class="pill" id="items-toggle" type="button" aria-expanded="false" aria-controls="items">Items</button>
+  <button class="pill" id="sound-toggle" type="button" aria-pressed="false" title="Sound: off until you turn it on (S)">Sound</button>
+  <button class="pill" id="items-toggle" type="button" aria-expanded="false" aria-controls="items" title="Every job, as a list (I)">Items</button>
 </div>
+
+<!-- The last few things that happened. The same sentences are spoken through #live, so this copy is for the eye only. -->
+<ol class="ticker" id="ticker" aria-hidden="true"></ol>
+
+<section class="menu" id="menu" role="dialog" aria-labelledby="menu-title" hidden>
+  <header>
+    <h2 id="menu-title" tabindex="-1">Menu</h2>
+    <button class="close" id="menu-close" type="button" aria-label="Close the menu">×</button>
+  </header>
+  <div class="menu-body">
+    <h3 id="menu-settings">Settings</h3>
+    <label class="setting"><input type="checkbox" id="set-sound"><span>Sound</span><small id="set-sound-note">Off until you turn it on. The siren sounds for six seconds, then stops.</small></label>
+    <label class="setting"><input type="checkbox" id="set-hum"><span>Conveyor hum</span><small>Very quiet, and only while sound is on.</small></label>
+    <label class="setting"><input type="checkbox" id="set-motion"><span>Less motion</span><small id="set-motion-note">No shake, no bursts, and a camera that cuts instead of travelling.</small></label>
+    <fieldset class="setting" id="set-camera">
+      <legend>Camera</legend>
+      <label><input type="radio" name="camera" value="overview">Map view</label>
+      <label><input type="radio" name="camera" value="follow">Follow</label>
+      <label><input type="radio" name="camera" value="tour">Tour</label>
+    </fieldset>
+    <fieldset class="setting" id="set-quality">
+      <legend>Quality</legend>
+      <label><input type="radio" name="quality" value="auto">Auto</label>
+      <label><input type="radio" name="quality" value="high">High</label>
+      <label><input type="radio" name="quality" value="low">Low</label>
+      <small id="set-quality-note"></small>
+    </fieldset>
+    <h3 id="menu-legend-title">What the shapes mean</h3>
+    <ul class="legend" id="menu-legend" aria-labelledby="menu-legend-title"></ul>
+    <h3 id="menu-keys">Keys</h3>
+    <dl class="keys">
+      <dt><kbd>Tab</kbd></dt><dd>through the jobs on the island, then the controls</dd>
+      <dt><kbd>Enter</kbd></dt><dd>open the job in focus</dd>
+      <dt><kbd>M</kbd></dt><dd>map view: the whole island</dd>
+      <dt><kbd>F</kbd></dt><dd>follow the job in focus</dd>
+      <dt><kbd>T</kbd></dt><dd>tour: move in on whatever just happened</dd>
+      <dt><kbd>S</kbd></dt><dd>sound on or off</dd>
+      <dt><kbd>I</kbd></dt><dd>the Items list: every job, with no canvas</dd>
+      <dt><kbd>?</kbd></dt><dd>this menu</dd>
+      <dt><kbd>Esc</kbd></dt><dd>close what is open, then back to the map view</dd>
+    </dl>
+    <p class="note" id="menu-note">Choices are remembered in this browser. A link's parameters win: <span id="menu-params">?camera= ?sound=1 ?quality= ?kiosk=1</span>.</p>
+  </div>
+</section>
 
 <section class="tray" id="items" aria-labelledby="items-title" hidden>
   <header>
@@ -386,6 +497,10 @@
 <script src="world/state.js"></script>
 <script src="world/motion.js"></script>
 <script src="world/alarm.js"></script>
+<script src="world/quality.js"></script>
+<script src="world/prefs.js"></script>
+<script src="world/news.js"></script>
+<script src="world/audio.js"></script>
 <script src="world/demo.js"></script>
 <script src="world/art.js"></script>
 <script src="world/goods.js"></script>

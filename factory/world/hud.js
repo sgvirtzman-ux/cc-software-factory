@@ -1,8 +1,15 @@
 /* Opal Works: the HUD. The title plate, who is waiting for a person, the Items
-   list, the job panel, the Tour switch and the "connection lost" lantern.
+   list, the job panel, the camera and sound switches, the Menu (settings, what
+   the shapes mean, the keys), the ticker and the "connection lost" lantern.
 
    Plain DOM over the canvas, built from the same job views the world is. The
    Items list holds everything the island shows and needs no canvas at all.
+
+   Every control is a real button, link or input, so Tab reaches it and a
+   visible ring shows where the keyboard is. The keys: M map view, F follow,
+   T tour, S sound, I the list, ? the menu, Esc to close and go back. What just
+   happened is also said through a polite live region, no faster than one
+   sentence every three seconds (news.js). No status is a color alone.
 
    Job titles come from issue text, which is untrusted: everything here goes in
    as text nodes and attributes, never as markup. */
@@ -11,6 +18,7 @@
   const MAX_COINS = 12
   const MAX_ALERTS = 4
   const MARK = { PASS: '✓', CHANGES: '△', FAIL: '×', pending: '·' }
+  const CAMERAS = ['overview', 'follow', 'tour']
 
   const $ = (id) => document.getElementById(id)
   const money = (n) => `$${n.toFixed(2)}`
@@ -88,10 +96,58 @@
       : el('span', { text: l.text })))
   }
 
-  function create({ demo, onOpen, onClose, onHover, onTour }) {
+  // ---- The legend: every shape on the island, drawn with the island's own icons ------
+
+  // [what to draw, the word for it, what it means]. A shape is an icon from the
+  // art kit; a color is a swatch, and never appears without its shape's row.
+  function legendRows() {
+    const C = OW.art.C
+    const cause = Object.fromEntries(OW.tables.alarm.causes.map((c) => [c.kind, c]))
+    const why = OW.data.CAUSES
+    return [
+      [{ icon: 'check', color: C.pass }, 'A check', 'PASS, from the gate or a reviewer.'],
+      [{ icon: 'wrench', color: C.amber }, 'A wrench', `CHANGES: the job goes back for another round. In the lists it is ${MARK.CHANGES}.`],
+      [{ icon: 'x', color: C.magenta }, 'An X', 'the gate failed. A round, never an alarm.'],
+      [{ icon: 'dot', color: C.cyan }, 'A dot', 'still working: no verdict yet.'],
+      [{ dashed: true, color: C.amber }, 'A dashed outline', 'a reviewer on trial. Its CHANGES never sends a job back.'],
+      [{ icon: 'patch', color: C.text }, 'A patch', 'one on the product for each extra round.'],
+      [{ icon: 'star', color: C.text }, 'Stars on a robot', 'its model: Fable three, Opus two, Sonnet one, Haiku a dot.'],
+      [{ swatch: C.magenta }, 'Magenta, with a beacon', 'a job needs a human. Nothing else on the island is magenta.'],
+      ...['builder-blocked', 'gate-failed', 'rounds-exhausted', 'approver', 'merge-failed'].map((kind) => (
+        [{ icon: cause[kind].icon, color: C.magenta }, `“${cause[kind].sign}”`, `${why[kind]}.`])),
+      [{ icon: 'key', color: C.magenta }, `“${cause['builder-blocked'].keySign}”`, 'the blocked builder is asking for live data.'],
+      [{ icon: cause.unknown.icon, color: C.magenta }, `“${cause.unknown.sign}”`, 'it needs a human, and the page couldn\u2019t read why.'],
+      [{ swatch: C.amber }, 'An amber beacon', 'the Hand-off Pad: finished and ready for you. Not an alarm.'],
+      [{ swatch: C.cyan }, 'Robots and people', 'robots are the agents. A person on the floor means a human is involved.'],
+    ]
+  }
+
+  function legendMark(what) {
+    const size = 20
+    const scale = Math.min(window.devicePixelRatio || 1, 2)
+    const node = el('canvas', { width: size * scale, height: size * scale, 'aria-hidden': 'true' })
+    const g = node.getContext('2d')
+    if (!g) return node
+    g.scale(scale, scale)
+    g.translate(size / 2, size / 2)
+    if (what.icon) OW.art.icon(g, what.icon, 17, what.color)
+    else if (what.dashed) { g.strokeStyle = what.color; g.lineWidth = 1.6; g.setLineDash([3, 2.4]); g.beginPath(); g.arc(0, 0, 7, 0, Math.PI * 2); g.stroke() }
+    else { g.fillStyle = what.swatch; g.beginPath(); OW.art.rr(g, -6.5, -6.5, 13, 13, 3.5); g.fill() }
+    return node
+  }
+
+  // A text field takes its own keys; a checkbox or a radio doesn't.
+  const typing = (t) => t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName || '')
+    || (t.tagName === 'INPUT' && !['checkbox', 'radio', 'button'].includes(t.type))
+
+  function create({ demo, onOpen, onClose, onHover, onCamera, onSound, onSetting }) {
     let trayOpen = false
+    let menuOpen = false
+    let menuOpener = null
     let panelFor = null
-    let touring = false
+    let camera = 'overview'
+    let soundOn = false
+    let chosen = 'auto' // the quality asked for; a frozen demo draws everything whatever was asked
 
     // ---- Status, banner ----------------------------------------------------
 
@@ -137,8 +193,6 @@
           el('span', { text: plain(v) }),
           v.hint.length ? el('span', { class: 'do', text: v.hint[0] }) : null))),
       all.length > MAX_ALERTS ? el('li', { class: 'more', text: `+${all.length - MAX_ALERTS} more in Items` }) : null)
-      // Said once, when the set of escalated jobs changes.
-      $('alerts-live').textContent = human.map(plain).join('. ')
     }
 
     // ---- Title plate ---------------------------------------------------------
@@ -271,18 +325,89 @@
       if (opened && focus) $('panel-title').focus()
     }
 
-    // ---- The Tour switch -------------------------------------------------------
+    // ---- The camera and the sound switches ------------------------------------------
 
-    function tour(on) {
-      touring = on
-      $('tour-toggle').setAttribute('aria-pressed', String(on))
-      $('camera-mode').textContent = on ? 'following the action' : 'overview'
+    // Which camera is on; for Follow, whom it is with (a job's number, or null when there is nobody to follow).
+    function showCamera(mode, following) {
+      camera = mode
+      for (const m of CAMERAS) $(`camera-${m}`).setAttribute('aria-pressed', String(m === mode))
+      $('camera-mode').textContent = mode === 'tour' ? 'following the action'
+        : mode === 'follow' ? (following ? `following ${following}` : 'nobody to follow yet') : 'overview'
+      for (const input of $('set-camera').querySelectorAll('input')) input.checked = input.value === mode
+    }
+
+    // state: what audio.js says of itself. Sound that is on but not yet heard needs a click or a key first.
+    function showSound(state) {
+      soundOn = state.enabled
+      const b = $('sound-toggle')
+      b.disabled = !state.available
+      b.setAttribute('aria-pressed', String(state.enabled))
+      // One name, and a pressed state: "Sound, on". Not a label that changes under a screen reader.
+      b.textContent = state.available ? 'Sound' : 'No sound'
+      b.title = !state.available ? 'This browser can\u2019t make the sounds'
+        : state.enabled && !state.running ? 'Sound is on, and starts at your first click or key (S)'
+        : state.enabled ? 'Sound is on (S)' : 'Sound is off until you turn it on (S)'
+      $('set-sound').checked = state.enabled
+      $('set-sound').disabled = !state.available
+      $('set-hum').disabled = !state.available || !state.enabled
+    }
+
+    // The other choices in the Menu. `system` is the system's own "reduce motion" setting.
+    function showSettings({ hum, motion, system, quality, drawing }) {
+      $('set-hum').checked = hum
+      $('set-motion').checked = motion === 'less' || system
+      $('set-motion').disabled = system
+      $('set-motion-note').textContent = system ? 'On, because your system asks for reduced motion.'
+        : 'No shake, no bursts, and a camera that cuts instead of travelling.'
+      for (const input of $('set-quality').querySelectorAll('input')) input.checked = input.value === quality
+      chosen = quality
+      if (drawing) showQuality(drawing)
+    }
+
+    // What the page is drawing at right now: quality.js's own account of it.
+    function showQuality(q) {
+      const text = q.mode !== chosen ? 'Everything is drawn while the demo is held still (?freeze).'
+        : q.mode === 'auto' ? `Auto gives up particles, then glow, then resolution to keep ${q.target} frames a second. Now: ${q.name}.`
+        : q.mode === 'low' ? 'Always the plain version: few particles and no glow.' : 'Always everything, whatever the frame rate.'
+      if ($('set-quality-note').textContent !== text) $('set-quality-note').textContent = text
+    }
+
+    // ---- The ticker, and the voice ----------------------------------------------------
+
+    function showTicker(lines) {
+      const node = $('ticker')
+      if (!changed(node, lines)) return
+      fill(node, ...lines.map((l) => el('li', { class: l.urgent ? 'human' : null },
+        l.at ? el('span', { class: 'at', text: l.at }) : null, l.text)))
+    }
+
+    // One sentence for a screen reader. The announcer (news.js) decides when.
+    function say(text) { $('live').textContent = text }
+
+    // ---- The Menu -----------------------------------------------------------------------
+
+    function menu(open, { focus = false, from = null } = {}) {
+      if (open && !menuOpen) menuOpener = from || document.activeElement
+      menuOpen = open
+      $('menu').hidden = !open
+      $('menu-toggle').setAttribute('aria-expanded', String(open))
+      if (open && focus) $('menu-title').focus()
+      if (!open && menuOpener) { if (menuOpener.isConnected && menuOpener.offsetParent !== null) menuOpener.focus(); menuOpener = null }
     }
 
     // ---- Wiring ----------------------------------------------------------------
 
     $('demo-tag').hidden = !demo
-    $('tour-toggle').addEventListener('click', () => onTour(!touring))
+    fill($('menu-legend'), ...legendRows().map(([what, name, means]) => el('li', {}, legendMark(what), el('span', {}, el('b', { text: name }), `: ${means}`))))
+    for (const m of CAMERAS) $(`camera-${m}`).addEventListener('click', () => onCamera(m))
+    $('sound-toggle').addEventListener('click', () => onSound(!soundOn))
+    $('menu-toggle').addEventListener('click', () => menu(!menuOpen, { focus: true, from: $('menu-toggle') }))
+    $('menu-close').addEventListener('click', () => menu(false))
+    $('set-sound').addEventListener('change', (e) => onSound(e.target.checked))
+    $('set-hum').addEventListener('change', (e) => onSetting('hum', e.target.checked))
+    $('set-motion').addEventListener('change', (e) => onSetting('motion', e.target.checked ? 'less' : 'auto'))
+    $('set-camera').addEventListener('change', (e) => onCamera(e.target.value))
+    $('set-quality').addEventListener('change', (e) => onSetting('quality', e.target.value))
     $('alerts-list').addEventListener('click', (e) => {
       const b = e.target.closest('button.alert')
       if (b) onOpen(b.dataset.job, b)
@@ -306,16 +431,29 @@
     $('items-rows').addEventListener('focusin', (e) => onHover(e.target.dataset.job || null))
     $('items-rows').addEventListener('focusout', () => onHover(null))
     document.addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName || '')) return
-      // T: the Tour camera. M: back to the map, the overview.
-      if (e.key === 't' || e.key === 'T') return onTour(!touring)
-      if (e.key === 'm' || e.key === 'M') return onTour(false)
-      if (e.key !== 'Escape') return
+      if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
+      // M: the map, the overview. F: follow the job in focus. T: the Tour camera.
+      if (key === 'm') return onCamera('overview')
+      if (key === 'f') return onCamera(camera === 'follow' ? 'overview' : 'follow')
+      if (key === 't') return onCamera(camera === 'tour' ? 'overview' : 'tour')
+      if (key === 's') return onSound(!soundOn)
+      if (key === 'i') return tray(!trayOpen, { focus: true })
+      if (key === '?') return menu(!menuOpen, { focus: true })
+      if (key !== 'Escape') return
+      // Close what is open, one thing at a time; with nothing open, back to the map.
       if (panelFor) onClose()
+      else if (menuOpen) menu(false)
       else if (trayOpen) { tray(false); $('items-toggle').focus() }
+      else if (camera !== 'overview') onCamera('overview')
     })
 
-    return { status, banner, outage, alerts, plate, items, tray, panel, tour, get trayOpen() { return trayOpen } }
+    return {
+      status, banner, outage, alerts, plate, items, tray, panel, menu, say,
+      camera: showCamera, sound: showSound, settings: showSettings, quality: showQuality, ticker: showTicker,
+      get trayOpen() { return trayOpen },
+      get menuOpen() { return menuOpen },
+    }
   }
 
   OW.hud = { create }

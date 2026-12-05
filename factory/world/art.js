@@ -25,18 +25,22 @@
     text: '#eceef4', muted: '#8b91a7', faint: '#5a6178',
   }
 
-  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  // Two small caches, asked thousands of times a frame. A lamp that fades asks
+  // for a new color every frame, so each cache is emptied when it fills: the
+  // colors in use come straight back, the passing ones don't pile up.
+  const CACHE = 4000
+  const keep = (cache, key, value) => { if (cache.size >= CACHE) cache.clear(); cache.set(key, value); return value }
+  // A color's three numbers.
+  const parsed = new Map()
+  const rgb = (hex) => parsed.get(hex) || keep(parsed, hex, [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)))
   // Hex in, hex out, so a mix can be mixed again.
   const mixes = new Map()
   function mix(a, b, t) {
     const key = a + b + t
-    let out = mixes.get(key)
-    if (!out) {
-      const [p, q] = [rgb(a), rgb(b)]
-      out = '#' + p.map((v, i) => Math.round(v + (q[i] - v) * t).toString(16).padStart(2, '0')).join('')
-      if (mixes.size < 4000) mixes.set(key, out)
-    }
-    return out
+    const had = mixes.get(key)
+    if (had) return had
+    const [p, q] = [rgb(a), rgb(b)]
+    return keep(mixes, key, '#' + p.map((v, i) => Math.round(v + (q[i] - v) * t).toString(16).padStart(2, '0')).join(''))
   }
   const alpha = (hex, a) => `rgb(${rgb(hex).join(' ')} / ${a})`
 
@@ -191,7 +195,9 @@
   // ---- The pen ----------------------------------------------------------------
 
   // cam: { zoom, ox, oy }. light: 1 draws the lit variant, 0 the dim one.
-  function pen(g, cam, light = 1) {
+  // `glows` false leaves out the soft light (glow, pool): the first thing of
+  // any size a struggling machine can do without.
+  function pen(g, cam, light = 1, { glows = true } = {}) {
     const k = cam.zoom
     const pt = (x, y, z = 0) => ({ x: (x - y) * HALF_W * k + cam.ox, y: ((x + y) * HALF_H - z * UP) * k + cam.oy })
     const tone = (hex) => (light ? hex : dim(hex))
@@ -319,7 +325,7 @@
     // Light, added to what is under it. Only the lit variant glows, unless
     // `pilot` says this one stays on in the dark.
     function glow(x, y, z, r, color, a, pilot = false) {
-      if (!light && !pilot) return
+      if (!glows || (!light && !pilot)) return
       const p = pt(x, y, z)
       const R = r * HALF_W * k
       const grad = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, R)
@@ -334,7 +340,7 @@
 
     // The same, lying on a floor: a pool of light.
     function pool(x, y, z, r, color, a) {
-      if (!light) return
+      if (!glows || !light) return
       const p = pt(x, y, z)
       const R = rx(r)
       g.save()

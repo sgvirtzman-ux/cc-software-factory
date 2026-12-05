@@ -156,7 +156,7 @@
     const lit = new Array(6).fill(null)
     for (let s = 0; s < Math.min(6, o.facets); s++) lit[FACET_OF_STAGE[s]] = HUES[s]
     const last = o.facets > 0 ? HUES[Math.min(o.facets, 7) - 1] : null
-    if (last && !o.faded) {
+    if (last && !o.faded && o.glow !== false) {
       const glow = g.createRadialGradient(0, cy, 2, 0, cy, 36)
       glow.addColorStop(0, alpha(last, 0.16 + 0.03 * o.facets)); glow.addColorStop(1, alpha(last, 0))
       g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = glow; g.fillRect(-36, cy - 36, 72, 72); g.restore()
@@ -253,7 +253,8 @@
 
   // ---- The product: base, item, and what is tied to it --------------------------
 
-  // o: { view, facets, raw, t, phase, calm, selected, pulse, patchPop, carried, blink }
+  // o: { view, facets, raw, t, phase, calm, selected, pulse, patchPop, carried, blink, glow }
+  // (glow false: no soft light around it, when the page is giving things up for speed)
   function body(g, o) {
     const view = o.view
     const kind = base(view)
@@ -273,7 +274,8 @@
     }
     if (o.selected) {
       g.save()
-      g.strokeStyle = C.cyan; g.lineWidth = 3; g.shadowColor = C.cyan; g.shadowBlur = 12
+      g.strokeStyle = C.cyan; g.lineWidth = 3
+      if (o.glow !== false) { g.shadowColor = C.cyan; g.shadowBlur = 12 }
       g.beginPath(); g.ellipse(0, 1, 37, 16.5, 0, 0, Math.PI * 2); g.stroke()
       g.restore()
     }
