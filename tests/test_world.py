@@ -769,6 +769,19 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
   check('a robot is a seeded recipe: the same role on the same job is the same robot', same(K.recipe('builder:003'), K.recipe('builder:003')) && new Set(recipes).size > 20, new Set(recipes).size)
   check('the kit: 4 bodies, 6 heads, 8 tints', K.BODIES.length === 4 && K.HEADS === 6 && K.TINTS.length === 8)
   check('the lens stations come three to a side, so nobody stands in front of the product', T.crew.ring.stands.filter(([u]) => u < 0).length === 3 && T.crew.ring.stands.filter(([u]) => u > 0).length === 3 && T.crew.ring.stands.every(([u]) => Math.abs(u) >= 1))
+  // The hammer: head up on the backswing, head-first onto the bench, and the spark on the landing.
+  const headAt = (fore) => { const r = K.grip('hammer', fore) - fore; return [12.5 * Math.sin(r), -12.5 * Math.cos(r)] }
+  const swing = Array.from({ length: 151 }, (_, i) => 0.7 + i * 0.01)
+  const hung = swing.filter((fore) => fore > Math.PI / 2 && !(headAt(fore)[1] < 0))
+  check('a raised hammer has its head above the hand, and it lands head-first in front', hung.length === 0 && headAt(0.7)[0] > 0 && headAt(0.7)[1] > 0 && [2.7, 2.8].every((a) => headAt(a)[1] < 0) && [0, 0.25].every((a) => headAt(a)[1] > 0), [hung.slice(0, 3), headAt(0.7)])
+  const others = Object.keys(K.PROPS).filter((x) => x !== 'hammer')
+  const turned = others.filter((x) => ![0, 0.25, 0.7, 1.3, 2.2, 2.8].every((a) => K.grip(x, a) === a * 0.55 + Math.PI))
+  check('every other prop keeps its grip', others.length > 0 && turned.length === 0, turned)
+  const landed = []
+  for (let i = 1; i <= 3000; i++) if (K.MOTIONS.hammer(i / 1000).strike !== K.MOTIONS.hammer((i - 1) / 1000).strike) landed.push(K.MOTIONS.hammer(i / 1000).fore)
+  let slow = 0
+  for (let i = 1; i <= 45; i++) if (K.MOTIONS.hammer(i / 15).strike !== K.MOTIONS.hammer((i - 1) / 15).strike) slow++
+  check('the hammer strikes once a stroke, at the bottom of it, even at 15 frames a second', landed.length === 4 && landed.every((fore) => Math.abs(fore - 0.7) < 0.02) && slow === 4, [landed, slow])
 
   // ---- The demo: every scenario, through the same data layer -----------------------
   const D = OW.demo

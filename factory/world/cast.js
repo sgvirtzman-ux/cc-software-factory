@@ -111,7 +111,8 @@
     // Squints, tilts, and every few seconds brings the stamp down.
     inspect(t) { const s = (t % 4.2) / 4.2; return { ...still, fore: 1.25 + 0.2 * wave(t, 0.22), lean: 0.09 * wave(t, 0.15), head: 0.1 * wave(t, 0.22), aft: s > 0.86 ? 1.5 - 9 * (s - 0.86) : 0.3 } },
     draw(t) { return { ...still, fore: 0.95 + 0.14 * wave(t, 1.6), lean: 0.13, bob: 0.4 * wave(t, 0.3), aft: 0.5 } },
-    hammer(t) { const s = Math.abs(wave(t, 0.75)); return { ...still, fore: 0.7 + 1.5 * s, lean: 0.1 - 0.06 * s, bob: -1.2 * s, aft: 0.4, strike: s } },
+    // `strike` counts the strokes landed so far: it steps each time the arm reaches the bottom.
+    hammer(t) { const s = Math.abs(wave(t, 0.75)); return { ...still, fore: 0.7 + 1.5 * s, lean: 0.1 - 0.06 * s, bob: -1.2 * s, aft: 0.4, strike: Math.floor(t * 1.5) } },
     hover(t) { return { ...still, fore: 1.45 + 0.1 * wave(t, 0.2), aft: 0.2, bob: 0.5 * wave(t, 0.2) } },
     // Line by line down the code strip, then back to the top.
     read(t) { const s = (t % 3) / 3; return { ...still, fore: 1.5 - 0.5 * s, lean: 0.1, head: 0.06, aft: 0.2 } },
@@ -136,6 +137,9 @@
 
   // ---- A robot --------------------------------------------------------------------
 
+  // How a prop turns in the hand. The hammer's handle carries on along the forearm, head at the far end.
+  const grip = (prop, angle) => prop === 'hammer' ? Math.PI : angle * 0.55 + Math.PI
+
   function arm(g, x, y, angle, color, prop, p) {
     g.save()
     g.translate(x, y)
@@ -144,7 +148,7 @@
     g.beginPath(); g.arc(0, 11.5, 2.7, 0, Math.PI * 2); g.fill()
     if (prop && PROPS[prop]) {
       g.translate(0, 11.5)
-      g.rotate(angle * 0.55 + Math.PI)
+      g.rotate(grip(prop, angle))
       PROPS[prop](g, p)
     }
     g.restore()
@@ -290,5 +294,5 @@
     }
   }
 
-  OW.cast = { recipe, robot, person, pose, PROPS, MOTIONS, TINTS, SKIN, BODIES, HEADS }
+  OW.cast = { recipe, robot, person, pose, grip, PROPS, MOTIONS, TINTS, SKIN, BODIES, HEADS }
 })(globalThis.OpalWorks = globalThis.OpalWorks || {})
