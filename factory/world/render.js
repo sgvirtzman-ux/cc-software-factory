@@ -70,7 +70,7 @@
 
   // create() -> the renderer, or null where a canvas can't be drawn on (the
   // page then shows the list instead).
-  function create({ canvas, layer, still = false, reduced = false, camera = 'overview', quality = 'auto', onHover, onOpen, onSound = () => {} }) {
+  function create({ canvas, layer, places = null, still = false, reduced = false, camera = 'overview', quality = 'auto', onHover, onOpen, onDistrict = () => {}, onSound = () => {} }) {
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
     const geo = OW.state.geometry()
@@ -82,6 +82,7 @@
     let q = governor.state()
     const sound = (name, opts) => guard('a sound', () => onSound(name, opts))
     const sprites = new Map() // job -> its product on screen
+    const names = new Map() // district -> the button over its name
     const actors = new Map() // crew key -> a robot on screen
     const people = new Map() // who -> a person on screen
     const lights = new Map() // district -> how lit it is, 0..1
@@ -371,13 +372,45 @@
     function label(s) {
       const v = s.view
       const seals = G.sealsOf(v).map((e) => `${e.label} ${e.verdict}${e.advisory ? ' (advisory)' : ''}`).join(', ')
-      const text = `${v.num}, ${v.title}. ${v.districtName}, ${v.known ? v.stage : `unknown stage ${v.stage}`}`
+      const text = `${v.num}, ${v.title}. ${v.districtName}${s.target.racked ? ', on the rack beside the bays' : ''}, ${v.known ? v.stage : `unknown stage ${v.stage}`}`
         + (v.stage === 'needs-human' && v.cause && v.cause.text ? `: ${v.cause.text}` : '')
         + (v.round ? `, round ${v.round}` : '') + (seals ? `. ${seals}` : '')
       if (s.button.getAttribute('aria-label') !== text) s.button.setAttribute('aria-label', text)
     }
 
+    // Each district's name, painted into the scenery, has a button over it: it lists the jobs there.
+    function syncNames() {
+      if (!places) return
+      const here = new Set(world.districts.map((d) => d.id))
+      for (const [id, b] of names) if (!here.has(id)) { b.remove(); names.delete(id) }
+      for (const d of world.districts) {
+        let b = names.get(d.id)
+        if (!b) {
+          b = document.createElement('button')
+          b.type = 'button'
+          b.className = 'district'
+          b.dataset.district = d.id
+          b.addEventListener('click', () => onDistrict(d.id, b))
+          places.appendChild(b)
+          names.set(d.id, b)
+        }
+        const text = `${d.name}: ${d.count === 1 ? '1 job' : `${d.count} jobs`}. List ${d.count === 1 ? 'it' : 'them'}`
+        if (b.getAttribute('aria-label') !== text) { b.setAttribute('aria-label', text); b.title = text }
+      }
+    }
+
     function place() {
+      for (const [id, b] of names) {
+        // Where scene.js's caption() put the name: under the district's front corner.
+        const d = geo.districts.get(id)
+        const p = screen(d.rect.x + d.rect.w, d.rect.y + d.rect.h, 0)
+        const px = clamp(12.5 * home.zoom, 9, 15) * look.f
+        const [w, h] = [d.name.length * px * 0.78 + 14, px * 1.7]
+        const css = `translate(${(p.x - w / 2).toFixed(1)}px, ${(p.y + 8 * home.zoom * look.f - px * 0.3).toFixed(1)}px)`
+        if (b.dataset.css !== css) { b.style.transform = css; b.dataset.css = css }
+        const dims = `${w.toFixed(0)}x${h.toFixed(0)}`
+        if (b.dataset.dims !== dims) { b.style.width = `${w.toFixed(0)}px`; b.style.height = `${h.toFixed(0)}px`; b.dataset.dims = dims }
+      }
       for (const s of sprites.values()) {
         const p = screen(s.x, s.y, s.z)
         const k = cam.zoom * s.scale * PRODUCT
@@ -1013,6 +1046,31 @@
         list.push({ depth: F.handoff.beacon.x + F.handoff.beacon.y, draw: () => P.beacon(pen, F.handoff.beacon, color, waiting ? 0.7 + (calm ? 0 : 0.2 * Math.sin(amb * 1.8)) : 0) })
       }
       if (F.done) list.push({ depth: F.done.flag.x + F.done.flag.y, draw: () => P.flag(pen, F.done.flag, cues.flagUp, amb, calm) })
+      // The rack beside the bays: a mat under each job on it, and a sign that says how many.
+      for (const p of world.products) {
+        if (!p.racked || !settled(p.id)) continue
+        list.push({ depth: p.x + p.y - 0.4, draw: () => {
+          pen.disc(p.x, p.y, p.z + 0.02, 0.5 * (p.scale / T.product.rackScale), pen.tone(mix(C.steel, C.white, 0.12)))
+          pen.hoop(p.x, p.y, p.z + 0.03, 0.5 * (p.scale / T.product.rackScale), mix(C.lifted, C.white, 0.25), 1.2)
+        } })
+      }
+      for (const rack of world.racks) {
+        // At the head of the row, and large enough to read from across a room, whatever the zoom.
+        list.push({ depth: rack.x + rack.y, draw: () => {
+          const at = screen(rack.x, rack.y, rack.z + 0.45)
+          const px = Math.max(10, 12 * cam.zoom)
+          const text = `+${rack.count} more`
+          ctx.save()
+          ctx.font = `700 ${px}px ui-monospace, Menlo, Consolas, monospace`
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+          const w = ctx.measureText(text).width + px * 1.2
+          // Its right end is at the head of the row, so it never lies over the first job there.
+          ctx.beginPath(); A.rr(ctx, at.x - w, at.y - px * 0.9, w, px * 1.8, px * 0.5); ctx.fillStyle = alpha(C.charcoal, 0.9); ctx.fill()
+          ctx.fillStyle = C.text
+          ctx.fillText(text, at.x - w / 2, at.y + 0.5)
+          ctx.restore()
+        } })
+      }
       // The round counter on each bench with a job on it.
       const forge = geo.districts.get('forge')
       for (const pad of world.pads) {
@@ -1218,7 +1276,7 @@
           ctx.restore()
         }
       })
-      for (const s of sprites.values()) if (s.alpha > 0) guard('a label', () => drawOverlay(s))
+      for (const s of sprites.values()) if (s.alpha > 0 && !s.target.plain) guard('a label', () => drawOverlay(s))
       guard('the air', drawAir)
       if (juice.run < 0.999) {
         // The power is out: what is left of the light is a glimmer.
@@ -1403,6 +1461,7 @@
       for (const s of sprites.values()) {
         if (!world.byId.has(s.id)) { s.leaving = true; s.transit = null; s.ceremony = null; s.hold = null; queue.drop(s.id) }
       }
+      syncNames()
       if (!events) return snap()
       // An escalation first: the crew on the floor react to it as they are told who stays on shift.
       for (const e of events) if (e.type === 'move' && e.to === 'needs-human') guard('an escalation', () => escalate(e, now))

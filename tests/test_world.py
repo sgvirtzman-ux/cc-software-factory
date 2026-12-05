@@ -111,6 +111,10 @@ every = set(transitions) | {t for ts in transitions.values() for t in ts} | term
 check("every stage the factory has is a station", set(stages) == every, set(stages) ^ every)
 districts = {d["id"] for d in tables["districts"]}
 check("every station is in a district", all(s["district"] in districts for s in tables["stages"]) and tables["unknown"]["district"] in districts)
+bayed = [s for s in tables["stages"] if s.get("bays")]
+check("the stations with bays are build and review, and each has a rack on the ground in front of its district",
+      {s["stage"] for s in bayed} == {"build", "review"} and all(s["rack"][1] >= 1 and 0 <= s["rack"][0] and s["rack"][0] + s["rack"][2] <= 1 for s in bayed)
+      and 0 < tables["product"]["rackScale"] < 1 and 0 < tables["product"]["rackPlain"] < 1, [s.get("rack") for s in bayed])
 
 columns = {}
 for label, listed in re.findall(r"\{ label: '([^']+)',[^}]*?stages: \[([^\]]*)\]", board):
@@ -323,6 +327,10 @@ check("the faint token is for hairlines and marks, never for words", contrast(ro
 check("every control shows a cyan focus ring", ":focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }" in page and "--active: var(--opal-cyan);" in page)
 unringed = [m for m in re.findall(r"([^{}]+)\{[^{}]*outline: none", stripped["world.html"]) if not re.fullmatch(r"\s*\.\w+ h2:focus\s*", m)]
 check("the ring is only ever taken off a heading that script moves focus to", not unringed, unringed)
+check("a district's name is a button that lists the jobs there, and a job on the rack says so",
+      '<div id="districts" class="products" role="group"' in page and "b.className = 'district'" in stripped["world/render.js"] and "onDistrict(d.id" in stripped["world/render.js"]
+      and "on the rack beside the bays" in stripped["world/render.js"] and "district: { id: d.id, name: d.name }" in stripped["world/main.js"]
+      and "v.district === trayOf.id" in stripped["world/hud.js"] and 'id="items-all"' in page)
 check("the island is hidden from a screen reader; each job on it is a button with a name",
       '<canvas id="world" aria-hidden="true">' in page and "b.type = 'button'" in stripped["world/render.js"] and "setAttribute('aria-label', text)" in stripped["world/render.js"])
 hud_src = stripped["world/hud.js"]
@@ -480,14 +488,40 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
     same(r.snapshot.jobs.map((v) => v.repoColor), [T.repoColors[0], '#123456', T.repoColors[2], 'hsl(' + (h % 360) + ' 70% 72%)', null]), r.snapshot.jobs.map((v) => v.repoColor))
   world = OW.state.place(r.snapshot, null)
   const forge = world.products.filter((p) => p.station === 'build')
-  check('more live jobs than bays: overflow bays, nobody hidden',
-    forge.length === 5 && world.pads.filter((p) => p.station === 'build').length === 5 && new Set(forge.map((p) => p.x + ',' + p.y)).size === 5)
+  const benches = world.pads.filter((p) => p.station === 'build')
+  const onRack = forge.filter((p) => p.racked)
+  check('more live jobs than bays: the bays stay as they are, the rest go on the rack, nobody is hidden',
+    forge.length === 5 && benches.length === 3 && benches.every((p) => p.scale === 1 && !p.free) && same(onRack.map((p) => p.id), ['004-r', '005-r'])
+    && new Set(forge.map((p) => p.x.toFixed(2) + ',' + p.y.toFixed(2))).size === 5, [benches.length, onRack.map((p) => p.id)])
+  const forgeRect = OW.state.geometry().districts.get('forge').rect
+  check('the rack is a row of small products on the ground beside the district, with a count',
+    onRack.every((p) => p.scale < 0.6 && p.z === 0 && p.y > forgeRect.y + forgeRect.h && p.x > forgeRect.x && p.x < forgeRect.x + forgeRect.w && !p.plain) && onRack[0].y === onRack[1].y
+    && same(world.racks.map((k) => [k.station, k.count]), [['build', 2]]) && world.racks[0].x < onRack[0].x, [onRack, world.racks])
+  check('a job on the rack has no crew: only the jobs in the bays are being built', same(world.crew.filter((c) => !c.offDuty).map((c) => c.job).sort(), ['001-r', '002-r', '003-r']))
   delete io.files['jobs/002-r/job.json']
   r = await io.store.poll()
   const after = OW.state.place(r.snapshot, world)
-  check('a job keeps its bay when a neighbour leaves', ['001-r', '003-r', '004-r', '005-r'].every((id) => after.byId.get(id).slot === world.byId.get(id).slot))
+  check('a job keeps its bay when a neighbour leaves', ['001-r', '003-r'].every((id) => after.byId.get(id).slot === world.byId.get(id).slot && !after.byId.get(id).racked))
+  check('and the first job on the rack takes the bay that came free',
+    after.byId.get('004-r').slot === world.byId.get('002-r').slot && !after.byId.get('004-r').racked && after.byId.get('004-r').scale === 1
+    && after.byId.get('005-r').racked && same(after.racks.map((k) => k.count), [1]) && after.crew.some((c) => c.job === '004-r'), after.slots.build)
   check('a job that disappears leaves quietly', same(r.events.map((e) => [e.type, e.job, e.aged]), [['leave', '002-r', false]]), r.events)
   check('bays for concurrency even when empty', OW.state.place({ ...r.snapshot, jobs: [], byId: new Map() }, null).pads.filter((p) => p.station === 'review' && p.free).length === 3)
+  io.files['config.json'] = '{"concurrency": 5}'
+  r = await io.store.poll()
+  const roomy = OW.state.place(r.snapshot, after)
+  check('with more bays, nobody is on the rack', roomy.racks.length === 0 && roomy.products.every((p) => !p.racked) && roomy.pads.filter((p) => p.station === 'build').length === 5
+    && ['001-r', '003-r', '004-r'].every((id) => roomy.byId.get(id).slot === after.byId.get(id).slot))
+  io.files['config.json'] = '{"concurrency": 1}'
+  for (let i = 1; i <= 26; i++) put(io, '1' + String(i).padStart(2, '0') + '-q', 'review', { round: 1 })
+  r = await io.store.poll()
+  const packed = OW.state.place(r.snapshot, null)
+  const lensRack = packed.products.filter((p) => p.station === 'review' && p.racked)
+  check('one bay and a great many jobs: one turntable at full size, the rest on a rack that shows them plainly, each in a place of its own',
+    packed.rings.length === 1 && packed.rings[0].scale === 1 && packed.rings[0].job === '101-q' && lensRack.length === 25 && lensRack.every((p) => p.plain)
+    && new Set(lensRack.map((p) => p.x.toFixed(3) + ',' + p.y.toFixed(3))).size === 25 && packed.crew.every((c) => c.offDuty || c.job === '101-q' || c.district !== 'lens'), [packed.rings.length, lensRack.length])
+  check('a job keeps its bay by turns: who was first on the rack is first off it', same(OW.state.assignBays(['a', 'c', 'd', 'e'], ['a', 'b', 'c', 'd', 'e'], 3), ['a', 'd', 'c', 'e'])
+    && same(OW.state.assignBays(['a'], ['a'], 3), ['a', null, null]) && same(OW.state.assignBays(['a', 'b', 'c', 'd'], null, 2), ['a', 'b', 'c', 'd']))
 
   // ---- Events: one poll against the last ---------------------------------------
   io = folder({ 'config.json': '{}' }); io.dirs = ['jobs/', 'jobs/001-a/']

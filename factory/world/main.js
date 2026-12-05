@@ -141,12 +141,18 @@
   const view = OW.render.create({
     canvas: document.getElementById('world'),
     layer: document.getElementById('products'),
+    places: document.getElementById('districts'),
     still: Boolean(demo && demo.frozen),
     reduced: lessMotion(),
     camera: prefs.camera,
     quality: prefs.quality,
     onOpen: open,
     onHover: (id) => { hovered = id; show() },
+    // A district's name was clicked: the list, narrowed to the jobs there.
+    onDistrict: (id) => {
+      const d = world && world.districts.find((x) => x.id === id)
+      if (d) hud.tray(true, { focus: true, district: { id: d.id, name: d.name } })
+    },
     onSound,
   })
   if (!view) {

@@ -325,7 +325,12 @@ a reviewer on trial. A failed gate bounces the product back to its bench, and
 a reviewer's CHANGES sends it back over the rework rail with a patch for the
 round. When a job merges, the crew that worked on it gather at the quay and it
 leaves by boat. People appear only where a human is involved. Hover or focus a
-product to see its journey; click it for the card's details.
+product to see its journey; click it for the card's details. The Forge Floor
+and the Lens Ring keep one bay per concurrent job (`concurrency` in
+`config.json`). If more jobs are at one of those stages than it has bays, the
+rest wait in a row of small products on the ground in front of it, with a
+count, and each takes a bay as one comes free. Click a district's name to list
+the jobs there.
 
 A job that needs a human is an accident on the factory floor, one per cause: a
 locked vault at the bench when the builder is blocked (a key sign when it asks

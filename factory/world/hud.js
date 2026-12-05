@@ -119,6 +119,8 @@
       [{ icon: cause.unknown.icon, color: C.magenta }, `“${cause.unknown.sign}”`, 'it needs a human, and the page couldn\u2019t read why.'],
       [{ swatch: C.amber }, 'An amber beacon', 'the Hand-off Pad: finished and ready for you. Not an alarm.'],
       [{ swatch: C.cyan }, 'Robots and people', 'robots are the agents. A person on the floor means a human is involved.'],
+      [{ swatch: C.lifted }, 'A row of small products outside a district', 'more jobs are at that stage than it has bays. Each takes a bay as one comes free.'],
+      [{ swatch: C.muted }, 'A district\u2019s name', 'click it to list the jobs there.'],
     ]
   }
 
@@ -142,6 +144,8 @@
 
   function create({ demo, onOpen, onClose, onHover, onCamera, onSound, onSetting }) {
     let trayOpen = false
+    let trayOf = null // the district the list is narrowed to: { id, name }, or null for every job
+    let lastSnapshot = null
     let menuOpen = false
     let menuOpener = null
     let panelFor = null
@@ -257,14 +261,20 @@
     }
 
     function items(snapshot) {
+      lastSnapshot = snapshot
       const body = $('items-rows')
-      const shown = snapshot.jobs.map((v) => [v.id, v.title, v.stage, v.round, v.roundLimit, v.cost, v.verdicts, waiting(v)])
+      // Every job, or the jobs in the district whose name was clicked.
+      const jobs = trayOf ? snapshot.jobs.filter((v) => v.district === trayOf.id) : snapshot.jobs
+      const shown = jobs.map((v) => [v.id, v.title, v.stage, v.round, v.roundLimit, v.cost, v.verdicts, waiting(v)])
       $('items-toggle').textContent = `Items · ${snapshot.jobs.length}`
-      if (!changed(body, [shown, snapshot.hidden, snapshot.hideDays])) return
+      if (!changed(body, [shown, snapshot.hidden, snapshot.hideDays, trayOf])) return
       const focus = document.activeElement && body.contains(document.activeElement) ? document.activeElement.dataset.job : null
+      $('items-title').textContent = trayOf ? `${trayOf.name} · ${jobs.length} of ${snapshot.jobs.length}` : 'Items'
+      $('items-all').hidden = !trayOf
       // Newest first, as in a column of the board.
-      fill(body, ...[...snapshot.jobs].reverse().map(row))
-      $('items-note').textContent = snapshot.hidden ? `${snapshot.hidden} finished over ${snapshot.hideDays}d ago, hidden`
+      fill(body, ...[...jobs].reverse().map(row))
+      $('items-note').textContent = trayOf && !jobs.length ? `No jobs in the ${trayOf.name} right now.`
+        : !trayOf && snapshot.hidden ? `${snapshot.hidden} finished over ${snapshot.hideDays}d ago, hidden`
         : snapshot.jobs.length ? '' : 'No jobs yet.'
       if (focus) {
         const again = [...body.querySelectorAll('button.open')].find((b) => b.dataset.job === focus)
@@ -272,11 +282,14 @@
       }
     }
 
-    function tray(open, { focus = false } = {}) {
+    // Open or close the list. `district` ({ id, name }) narrows it to the jobs there; without one it is every job.
+    function tray(open, { focus = false, district = null } = {}) {
       trayOpen = open
+      trayOf = open ? district : null
       $('items').hidden = !open
       $('items-toggle').setAttribute('aria-expanded', String(open))
-      if (open && focus) $('items-close').focus()
+      if (lastSnapshot) items(lastSnapshot)
+      if (open && focus) (trayOf ? $('items-all') : $('items-close')).focus()
     }
 
     // ---- The job panel -------------------------------------------------------
@@ -418,6 +431,7 @@
     $('alerts-list').addEventListener('focusout', () => onHover(null))
     $('items-toggle').addEventListener('click', () => tray(!trayOpen, { focus: true }))
     $('items-close').addEventListener('click', () => { tray(false); $('items-toggle').focus() })
+    $('items-all').addEventListener('click', () => { tray(true); $('items-close').focus() })
     $('panel-close').addEventListener('click', () => onClose())
     $('items-rows').addEventListener('click', (e) => {
       const tr = e.target.closest('tr[data-job]')

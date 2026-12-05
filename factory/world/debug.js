@@ -131,7 +131,7 @@
         `${i.fps} fps, ${i.frameMs.toFixed(1)} ms of script a frame`,
         `quality ${i.quality.mode}: ${i.quality.name} (screen ${i.quality.refresh} Hz), canvas ${i.canvas.width}x${i.canvas.height}`,
         `queue ${i.queue.active} playing, ${i.queue.waiting} waiting`,
-        `bays ${bays.filter((p) => !p.free).length}/${bays.length}`,
+        `bays ${bays.filter((p) => !p.free).length}/${bays.length}${world.racks.length ? `, on the rack ${world.racks.map((r) => `${r.station} ${r.count}`).join(', ')}` : ''}`,
         `alarm ${i.alarm.waiting ? `on, ${i.alarm.waiting} waiting` : 'calm'}${live ? ` (${live})` : ''}`,
         `siren ${i.alarm.siren.toFixed(2)}, wash ${i.alarm.haze.toFixed(2)}`,
         `power ${i.power.on ? 'on' : 'out'} ${Math.round(i.power.run * 100)}%`,

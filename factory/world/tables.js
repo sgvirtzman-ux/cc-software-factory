@@ -21,17 +21,23 @@
    tile heights. state.js turns them into isometric tile coordinates. A station's
    `area`, a bay's `slots` and a crew member's `at` are fractions of the
    district's rectangle; a crew `post` is in tiles from the product it works on,
-   and a lens station's `stands` are in map units from its turntable. */
+   and a lens station's `stands` are in map units from its turntable.
+
+   A station with `bays` keeps one bay per concurrent job. A job past the last
+   bay stands on the `rack`, small, until a bay comes free. A rack is an area
+   like any other, but outside the district's rectangle (so past 1): one row
+   on the open ground along its front edge, where it is in nothing's way. */
 (function (OW) {
   OW.tables = /* tables:begin */ {
     "stages": [
       { "stage": "intake", "stand": 0.4, "column": "Intake", "district": "receiving", "live": true, "area": [0.16, 0.46, 0.6, 0.3] },
       { "stage": "needs-info", "stand": 0.5, "column": "Intake", "district": "receiving", "area": [0.1, 0.1, 0.44, 0.2] },
       { "stage": "spec", "stand": 0.5, "column": "Spec", "district": "blueprint", "live": true, "area": [0.2, 0.34, 0.6, 0.42] },
-      { "stage": "build", "stand": 0.45, "column": "Build", "district": "forge", "live": true, "bays": true, "spacing": 3.2, "area": [0.1, 0.3, 0.84, 0.6] },
+      { "stage": "build", "stand": 0.45, "column": "Build", "district": "forge", "live": true, "bays": true, "spacing": 3.2, "area": [0.1, 0.3, 0.84, 0.6],
+        "rack": [0.142, 1.0625, 0.4, 0.175] },
       { "stage": "gate", "stand": 0.12, "column": "Build", "district": "gate", "live": true, "area": [0.2, 0.2, 0.6, 0.6] },
       { "stage": "review", "stand": 0.16, "column": "Review", "district": "lens", "live": true, "bays": true, "spacing": 5.6, "area": [0.08, 0.08, 0.84, 0.84],
-        "slots": [[0.192, 0.792], [0.742, 0.792], [0.742, 0.242]] },
+        "slots": [[0.192, 0.792], [0.742, 0.792], [0.742, 0.242]], "rack": [0.033, 1.042, 0.783, 0.117] },
       { "stage": "approve", "stand": 0.25, "column": "Approve", "district": "tower", "live": true, "area": [0.14, 0.42, 0.56, 0.5] },
       { "stage": "merging", "stand": 0.12, "column": "Approve", "district": "mainline", "live": true, "area": [0.12, 0.2, 0.7, 0.55] },
       { "stage": "needs-human", "stand": 0.06, "column": "Needs human", "district": "alarm", "area": [0.26, 0.34, 0.56, 0.52] },
@@ -162,7 +168,7 @@
       "approve>needs-human": ["approve", "merging", "hub", "needs-human"]
     },
 
-    "product": { "spacing": 2.3, "compactScale": 0.55, "slowRisk": "high", "slowBy": 1.35 },
+    "product": { "spacing": 2.3, "compactScale": 0.55, "rackScale": 0.55, "rackSpacing": 1.5, "rackPlain": 0.47, "slowRisk": "high", "slowBy": 1.35 },
 
     "timing": {
       "pollMs": 2000,

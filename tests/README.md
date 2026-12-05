@@ -51,7 +51,9 @@ island: "add a job" sends a new one down the tube to play any scenario (they
 are numbered x01, x02, and so on), and the "bays" row raises or lowers the
 demo's `concurrency`, which is how many benches and lens rings the island
 keeps. The scripted jobs go on as written, about three at work, so a busy
-island at a higher concurrency takes a few added jobs.
+island at a higher concurrency takes a few added jobs. Add more jobs than
+there are bays to see the rack: the bays stay full size, and the rest stand
+small in a row in front of the district until a bay comes free.
 
 The reference screenshots in `docs/assets/world/` were taken with seed 0, in a
 1440 by 900 window. A headless browser is not a dependency of this repo; if
@@ -98,6 +100,8 @@ What to look for, whenever the page changes:
   bursts, no travelling camera, nobody walking; the plate, the alerts and the
   ticker still say what happened.
 - **Keys**: `Tab` to a job, `Enter`, `Esc`, then `M`, `F`, `T`, `S`, `I`, `?`.
+- **District names**: click one (or `Tab` to it and press `Enter`) and the
+  Items list opens with only the jobs there; "Show every job" widens it again.
 - **Frame rate** (`?debug=1`): 60 frames a second at 1080p with three live
   jobs and the alarm on; with `?quality=auto` on a slow machine the level
   steps down through particles, glow and resolution, and says so.
