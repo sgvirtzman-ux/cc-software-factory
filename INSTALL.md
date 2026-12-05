@@ -354,6 +354,15 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
   levels whose split-off tickets join the queue once the job's branch is ready
   for a PR, instead of waiting for it to merge; `[]` makes every one wait for
   the merge.
+- `agent_models` (optional; left out by default): the model for `intake`,
+  `spec-writer`, `builder` and `approver`, with model names like
+  `routing`'s (`"fable"`, `"opus"`, `"sonnet"`). An agent it doesn't list
+  uses its frontmatter model. A reviewer key is ignored with a warning
+  (reviewers' models come from `routing` and `surface_reviewers`), and a
+  value that isn't a non-empty string is an error. For example:
+  `"agent_models": { "intake": "fable", "builder": "opus", "spec-writer": "opus" }`.
+  Add it only when the user asks for a different model for one of these
+  agents.
 
 **Jira credentials** (Jira only). The factory talks to Jira's REST API as the
 account that owns an Atlassian API token. Every comment and label change shows
@@ -528,8 +537,10 @@ the team.
 3. Each file in `.claude/agents/` has only these frontmatter keys: `name`,
    `description`, `tools`, `model`, and `hooks` on the builder. The reviewers
    have no `model`: `routing` and `surface_reviewers` in `factory/config.json`
-   set theirs. Claude Code ignores unknown keys without a warning, so a typo
-   silently changes behaviour.
+   set theirs. A project changes the other four agents' models with
+   `agent_models` in `factory/config.json`, not by editing their frontmatter.
+   Claude Code ignores unknown keys without a warning, so a typo silently
+   changes behaviour.
 4. `python3 -m json.tool factory/config.json` succeeds.
 5. `git check-ignore factory/jobs/x .worktrees/x` prints both paths, and
    `git status --porcelain --untracked-files=all` lists every file from step 1
@@ -699,10 +710,13 @@ anymore. Run step 1's `chmod +x` line again.
   escalation rules, and what the project is for); take everything else from
   the reference. Frontmatter follows the reference exactly: the same keys, and
   a `model` only on the agents that have one there. Reviewers have none,
-  because `config.json` routing sets their models.
+  because `config.json` routing sets their models. If the project had
+  changed a `model:` line in intake's, spec-writer's, builder's or approver's
+  frontmatter, move that choice into `agent_models` (with the user's
+  agreement) before taking the reference's frontmatter.
 - **`factory/config.json`**: keep every value this project set (tracker, code
   host, base branch, `repos`, labels, `protected_paths`, ports, `bash`,
-  `branch_format`). Add any key the reference has that this file lacks, with
+  `branch_format`, `agent_models`). Add any key the reference has that this file lacks, with
   the reference's value. Merge `prices_usd_per_mtok`: take the reference's
   prices and keep any model this file prices that the reference doesn't. For
   `routing`, `surface_reviewers`, `concurrency` and `max_rounds`, when the

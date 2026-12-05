@@ -4,7 +4,9 @@ route: risk and intake's surfaces pick the reviewers; `deliverable_surfaces`
 adds `db` to every job that delivers files; `advisory_reviewers` marks the ones
 on trial. job: advisory CHANGES never send a job back or hold it from approval,
 but the round still waits for them. The agent files, the dashboard and the
-world page match config.json."""
+world page match config.json. job model: config.json `agent_models` sets the
+model for intake, spec-writer, builder and approver, ignores reviewer keys with
+a warning and refuses bad values."""
 import json, os, re, sys
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -139,5 +141,54 @@ check("the dashboard orders every routed reviewer's file", all(f"'review-{r}'" i
 # Opal Works draws a lens station and a verdict chip per reviewer from this table.
 world = (f.repo / "factory/world/tables.js").read_text()
 check("the world page knows every routed reviewer", all(f'{{ "name": "{r}", "short": "' in world for r in routed), routed)
+
+# ---- Agent models ----------------------------------------------------------
+PIPELINE = ("intake", "spec-writer", "builder", "approver")
+saved_cfg = cfg_path.read_text()
+
+
+def set_agent_models(models):
+    cfg = json.loads(saved_cfg); cfg["agent_models"] = models; cfg_path.write_text(json.dumps(cfg, indent=2))
+
+
+rs = {a: f.job("model", a, ok=False) for a in PIPELINE}
+check("no agent_models: job model prints nothing and exits 0 for each of the four agents",
+      all(r.returncode == 0 and r.stdout == "" and r.stderr == "" for r in rs.values()),
+      {a: (r.returncode, r.stdout, r.stderr) for a, r in rs.items()})
+
+set_agent_models({"intake": "fable", "builder": "sonnet"})
+rs = {a: f.job("model", a, ok=False) for a in PIPELINE}
+check("an agent agent_models lists gets its model",
+      rs["builder"].stdout == "sonnet\n" and rs["intake"].stdout == "fable\n"
+      and rs["builder"].returncode == 0 and rs["intake"].returncode == 0,
+      {a: (r.returncode, r.stdout, r.stderr) for a, r in rs.items()})
+check("an agent agent_models doesn't list gets nothing, and exits 0",
+      all(rs[a].returncode == 0 and rs[a].stdout == "" for a in ("spec-writer", "approver")),
+      {a: (r.returncode, r.stdout, r.stderr) for a, r in rs.items()})
+
+set_agent_models({"reviewer-code": "opus"})
+r = f.job("model", "builder", ok=False)
+check("a reviewer key in agent_models is ignored with a warning",
+      r.returncode == 0 and r.stdout == "" and "job: warning:" in r.stderr and "reviewer-code is ignored" in r.stderr,
+      (r.returncode, r.stdout, r.stderr))
+j7, _ = accept("37", "low", "none")
+check("a reviewer key in agent_models doesn't change the reviewers' models",
+      f.state(j7)["agents"]["reviewers"] == {"code": "sonnet"}, f.state(j7)["agents"])
+
+for name, models in (('"builder": ""', {"builder": ""}), ('"builder": 5', {"builder": 5}),
+                     ('"builder": null', {"builder": None}), ('"agent_models": []', [])):
+    set_agent_models(models)
+    r = f.job("model", "builder", ok=False)
+    check(f"agent_models with {name} is an error",
+          r.returncode != 0 and r.stdout == "" and "agent_models" in r.stderr
+          and (not isinstance(models, dict) or "builder" in r.stderr), (r.returncode, r.stdout, r.stderr))
+cfg_path.write_text(saved_cfg)
+
+r = f.job("model", "reviewer-code", ok=False)
+check("job model refuses a reviewer and names the four agents",
+      r.returncode != 0 and all(a in r.stderr for a in PIPELINE) and "routing" in r.stderr, r.stderr)
+
+no_model = [a for a in PIPELINE if "\nmodel:" not in (agents / f"{a}.md").read_text().split("---")[1]]
+check("the four agents' frontmatter names a default model", not no_model, no_model)
 
 check.finish()

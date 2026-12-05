@@ -33,17 +33,18 @@ skim a job on the dashboard and read the detail only where it matters.
 ## Pipeline
 
 ```
-intake (fable)     → ACCEPT (scope possibly changed) | NEEDS-INFO | REJECT, posted as an issue comment
+intake (fable*)    → ACCEPT (scope possibly changed) | NEEDS-INFO | REJECT, posted as an issue comment
 route (script)     → reviewers + models from risk/surfaces via config.json
 worktree           → the job's branch (factory/<job-id> by default) from origin/main
-spec-writer (opus) → spec.md
-builder            → commits and pushes; on GitHub the factory opens the draft PR
+spec-writer (opus*) → spec.md
+builder (opus*)    → commits and pushes; on GitHub the factory opens the draft PR
 gate (script)      → checks.sh; FAIL → builder gets the log, no reviewers spawned
 reviewers (routed) → parallel, WAIT FOR ALL; CHANGES → builder → gate → reviewers (max rounds);
                      advisory reviewers' CHANGES don't send the job back
-approver (opus)    → APPROVE: sync origin/main, gate, then gh pr merge (github)
+approver (opus*)   → APPROVE: sync origin/main, gate, then gh pr merge (github)
                               or push and hand the branch to the team (git)
                      ESCALATE: PR ready, decision as PR comment, label factory:needs-human
+* frontmatter default; config.json agent_models overrides it
 ```
 
 `stage` in `job.json` is one of `intake`, `needs-info`, `spec`, `build`,
@@ -246,7 +247,12 @@ A job that delivers files (`files` or `both`) always gets the `db` surface
 (`deliverable_surfaces`), whatever intake wrote: the scripts it hands over run
 against live data.
 
-The builder always runs on Opus.
+Intake, spec-writer, builder and approver run on their frontmatter model
+(Fable for intake, Opus for the rest) unless `config.json` `agent_models`
+names another; an agent it doesn't list keeps its frontmatter model. The
+orchestrator asks `factory/bin/job model <agent>` before each spawn. A
+reviewer key in `agent_models` is ignored with a warning: reviewers' models
+come from `routing` and `surface_reviewers`.
 
 A low-risk change with no UI runs one Sonnet reviewer. Routing is visible in
 one file and changes without touching a prompt: the reviewers' frontmatter

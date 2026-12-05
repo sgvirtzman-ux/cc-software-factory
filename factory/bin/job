@@ -49,6 +49,8 @@ Usage:
   job sync <job>                 refresh reviews, gate and cost from the job's files
   job summary [<job>...]         table of jobs: issue, stage, PR, cost, time
   job header <job>               the line every agent prompt for the job starts with
+  job model <agent>              the model config.json agent_models sets for intake, spec-writer,
+                                 builder or approver; prints nothing when it sets none
   job comment <job>              post your words (stdin) on the job's issue as the operator
   job new-issue <title>          file a `factory` issue with the body on stdin; prints its id
   job check-tracker              check the tracker's and the code host's settings
@@ -1632,6 +1634,31 @@ def cmd_header(job):
     print(" ".join(parts))
 
 
+AGENT_MODELS = ("intake", "spec-writer", "builder", "approver")
+
+
+def cmd_model(agent):
+    """The model config.json agent_models sets for one of the four pipeline agents, or nothing."""
+    if agent not in AGENT_MODELS:
+        die(f"model: {agent} isn't intake, spec-writer, builder or approver; reviewers' models come from "
+            "job.json agents.reviewers (routing and surface_reviewers)")
+    if "agent_models" not in CONFIG:
+        return
+    models = CONFIG["agent_models"]
+    if not isinstance(models, dict):
+        die(f"config.json agent_models must be an object, not {json.dumps(models)}")
+    for key, value in models.items():
+        if not isinstance(value, str) or not value.strip():
+            die(f"config.json agent_models: {key} must be a model name, not {json.dumps(value)}")
+    for key in models:
+        if key not in AGENT_MODELS:
+            print(f"job: warning: config.json agent_models: {key} is ignored; only intake, spec-writer, builder "
+                  "and approver are set there (reviewers' models come from routing and surface_reviewers)",
+                  file=sys.stderr)
+    if agent in models:
+        print(models[agent].strip())
+
+
 def cmd_comment(job, text):
     if not text.strip():
         die("no comment on stdin")
@@ -1724,6 +1751,8 @@ def main(argv):
             cmd_summary(args)
         elif cmd == "header" and len(args) == 1:
             cmd_header(resolve(args[0]))
+        elif cmd == "model" and len(args) == 1:
+            cmd_model(args[0])
         elif cmd == "comment" and len(args) == 1:
             cmd_comment(resolve(args[0]), sys.stdin.read())
         elif cmd == "new-issue" and len(args) == 1:
