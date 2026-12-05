@@ -1641,7 +1641,7 @@ def cmd_model(agent):
     """The model config.json agent_models sets for one of the four pipeline agents, or nothing."""
     if agent not in AGENT_MODELS:
         die(f"model: {agent} isn't intake, spec-writer, builder or approver; reviewers' models come from "
-            "job.json agents.reviewers (routing and surface_reviewers)")
+            "job.json agents.reviewers (review_routing and surface_reviewers)")
     if "agent_models" not in CONFIG:
         return
     models = CONFIG["agent_models"]
@@ -1653,7 +1653,7 @@ def cmd_model(agent):
     for key in models:
         if key not in AGENT_MODELS:
             print(f"job: warning: config.json agent_models: {key} is ignored; only intake, spec-writer, builder "
-                  "and approver are set there (reviewers' models come from routing and surface_reviewers)",
+                  "and approver are set there (reviewers' models come from review_routing and surface_reviewers)",
                   file=sys.stderr)
     if agent in models:
         print(models[agent].strip())

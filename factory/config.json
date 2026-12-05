@@ -13,7 +13,7 @@
     "handoff": "factory:ready-for-pr",
     "files_ready": "factory:ready-to-run"
   },
-  "routing": {
+  "review_routing": {
     "low":    { "code": "sonnet" },
     "medium": { "code": "sonnet", "silent-failures": "sonnet" },
     "high":   { "code": "opus", "silent-failures": "sonnet" }

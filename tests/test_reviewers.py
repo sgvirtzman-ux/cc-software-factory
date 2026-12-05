@@ -73,6 +73,19 @@ check("a both job that already lists db gets it once, alongside the other surfac
       list(f.state(j4)["agents"]["reviewers"]) == ["code", "silent-failures", "ux", "ui", "security", "db"],
       f.state(j4)["agents"])
 
+# A config that still has the old key instead of review_routing: route fails plainly and doesn't read it.
+saved_routing_cfg = cfg_path.read_text()
+cfg = json.loads(saved_routing_cfg); cfg["routing"] = cfg.pop("review_routing"); cfg_path.write_text(json.dumps(cfg, indent=2))
+j8 = f.job("create", "38").stdout.strip()
+(f.dir(j8) / "intake.md").write_text("DECISION: ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: no\nDELIVERABLE: code\n\n"
+                                     "## Summary\n- ok\n\n## Scope\nDo it.\n")
+r = f.bin("route", j8, ok=False)
+cfg_path.write_text(saved_routing_cfg)
+check("a config without review_routing makes route fail with one plain error naming it",
+      r.returncode != 0 and r.stderr.startswith("route:") and len(r.stderr.splitlines()) == 1 and "review_routing" in r.stderr
+      and "Traceback" not in r.stderr and "routing" not in r.stderr.replace("review_routing", "")
+      and not f.state(j8)["agents"], (r.returncode, r.stderr, f.state(j8)["agents"]))
+
 # ---- Advisory verdicts -----------------------------------------------------
 to_review(j2)
 review(j2, "code", "PASS"); review(j2, "silent-failures", "CHANGES")
@@ -118,7 +131,7 @@ check("a job routed earlier keeps its advisory list", f.state(j2)["agents"]["adv
 # ---- Agents and config agree -----------------------------------------------
 cfg = json.loads((f.repo / "factory/config.json").read_text())
 routed = set()
-for table in (cfg["routing"], cfg["surface_reviewers"]):
+for table in (cfg["review_routing"], cfg["surface_reviewers"]):
     for m in table.values():
         routed |= set(m)
 agents = f.repo / ".claude/agents"
@@ -186,7 +199,7 @@ cfg_path.write_text(saved_cfg)
 
 r = f.job("model", "reviewer-code", ok=False)
 check("job model refuses a reviewer and names the four agents",
-      r.returncode != 0 and all(a in r.stderr for a in PIPELINE) and "routing" in r.stderr, r.stderr)
+      r.returncode != 0 and all(a in r.stderr for a in PIPELINE) and "review_routing" in r.stderr, r.stderr)
 
 no_model = [a for a in PIPELINE if "\nmodel:" not in (agents / f"{a}.md").read_text().split("---")[1]]
 check("the four agents' frontmatter names a default model", not no_model, no_model)

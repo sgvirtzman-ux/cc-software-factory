@@ -128,7 +128,7 @@ colors = re.findall(r"'([^']+)'", re.search(r"const REPO_COLORS = \[([^\]]*)\]",
 check("repo colors are the board's list", tables["repoColors"] == colors)
 
 config = json.loads(read(FACTORY / "config.json"))
-routed = {r for table in (config["routing"], config["surface_reviewers"]) for m in table.values() for r in m}
+routed = {r for table in (config["review_routing"], config["surface_reviewers"]) for m in table.values() for r in m}
 check("every reviewer config.json routes is in the world's reviewer table", routed <= set(world_short), routed - set(world_short))
 
 # Every reviewer has a lens station to stand at, a prop to hold and a motion to make; so does every other role.
@@ -167,7 +167,7 @@ check("the first scenario is the clean path: intake to merged with nothing sent 
 named = {st["stage"] for sc in scenarios for st in sc["steps"] if not st.get("unknown")}
 check("the demo names every stage the factory has", named == every, every ^ named)
 def routed_for(job):
-    out = dict(demo_cfg["routing"][job["risk"]])
+    out = dict(demo_cfg["review_routing"][job["risk"]])
     for surface in job.get("surfaces", []) + demo_cfg["deliverable_surfaces"].get(job.get("deliverable", "code"), []):
         out.update(demo_cfg["surface_reviewers"][surface])
     return out
