@@ -348,7 +348,7 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
   reviews or tests the factory's work: QA's comments are usually why a ticket
   was reopened. Leave it out to take only the author's and the operator's
   comments.
-- Leave `concurrency`, `max_rounds`, `routing`, `surface_reviewers`,
+- Leave `concurrency`, `max_rounds`, `review_routing`, `surface_reviewers`,
   `deliverable_surfaces`, `advisory_reviewers`, `release_splits_at_handoff`
   and `prices_usd_per_mtok` as they are unless the user asks. `release_splits_at_handoff` (workspace, git mode) lists the risk
   levels whose split-off tickets join the queue once the job's branch is ready
@@ -356,9 +356,9 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
   the merge.
 - `agent_models` (optional; left out by default): the model for `intake`,
   `spec-writer`, `builder` and `approver`, with model names like
-  `routing`'s (`"fable"`, `"opus"`, `"sonnet"`). An agent it doesn't list
+  `review_routing`'s (`"fable"`, `"opus"`, `"sonnet"`). An agent it doesn't list
   uses its frontmatter model. A reviewer key is ignored with a warning
-  (reviewers' models come from `routing` and `surface_reviewers`), and a
+  (reviewers' models come from `review_routing` and `surface_reviewers`), and a
   value that isn't a non-empty string is an error. For example:
   `"agent_models": { "intake": "fable", "builder": "opus", "spec-writer": "opus" }`.
   Add it only when the user asks for a different model for one of these
@@ -536,7 +536,7 @@ the team.
    `python3` on PATH.
 3. Each file in `.claude/agents/` has only these frontmatter keys: `name`,
    `description`, `tools`, `model`, and `hooks` on the builder. The reviewers
-   have no `model`: `routing` and `surface_reviewers` in `factory/config.json`
+   have no `model`: `review_routing` and `surface_reviewers` in `factory/config.json`
    set theirs. A project changes the other four agents' models with
    `agent_models` in `factory/config.json`, not by editing their frontmatter.
    Claude Code ignores unknown keys without a warning, so a typo silently
@@ -710,16 +710,19 @@ anymore. Run step 1's `chmod +x` line again.
   escalation rules, and what the project is for); take everything else from
   the reference. Frontmatter follows the reference exactly: the same keys, and
   a `model` only on the agents that have one there. Reviewers have none,
-  because `config.json` routing sets their models. If the project had
+  because `config.json` `review_routing` sets their models. If the project had
   changed a `model:` line in intake's, spec-writer's, builder's or approver's
   frontmatter, move that choice into `agent_models` (with the user's
   agreement) before taking the reference's frontmatter.
 - **`factory/config.json`**: keep every value this project set (tracker, code
   host, base branch, `repos`, labels, `protected_paths`, ports, `bash`,
-  `branch_format`, `agent_models`). Add any key the reference has that this file lacks, with
+  `branch_format`, `agent_models`). If this file has a `routing` section,
+  rename it to `review_routing` and keep its values before adding missing
+  keys: that keeps the project's reviewer choices, instead of a default
+  `review_routing` beside an unused `routing`. Add any key the reference has that this file lacks, with
   the reference's value. Merge `prices_usd_per_mtok`: take the reference's
   prices and keep any model this file prices that the reference doesn't. For
-  `routing`, `surface_reviewers`, `concurrency` and `max_rounds`, when the
+  `review_routing`, `surface_reviewers`, `concurrency` and `max_rounds`, when the
   local value differs from the reference's, show both side by side and ask
   which to keep: the reference's defaults may have moved, or the user may
   have chosen theirs.

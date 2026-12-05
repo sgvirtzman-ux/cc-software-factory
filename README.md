@@ -127,7 +127,7 @@ its author, tell the factory to reject it.
     reviewer-db.md            routed   schema, migrations, queries, data fixes; `db` or files jobs
     approver.md               opus     APPROVE or ESCALATE
 factory/
-  config.json                 concurrency, rounds, labels, routing, protected paths, prices
+  config.json                 concurrency, rounds, labels, review_routing, protected paths, prices
   checks.sh                   your repo's checks (the installer fills it in)
   bin/job                     the only writer of job.json; refuses illegal moves; merges
   bin/gate                    runs checks.sh in a job's worktree → round-N/checks.md
@@ -151,7 +151,7 @@ DESIGN.md                     how it works and why
 ```
 
 [`DESIGN.md`](DESIGN.md) explains each decision. "routed" means the model comes
-from `factory/config.json`: `routing` picks the code and silent-failure
+from `factory/config.json`: `review_routing` picks the code and silent-failure
 reviewers' per risk, and `surface_reviewers` picks the UX, UI, security and db
 reviewers'. The `fable` and `opus` shown for intake, spec-writer, builder and
 approver are their frontmatter defaults, which `agent_models` in
