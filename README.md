@@ -358,6 +358,15 @@ an escalation always takes it. **Follow** (`F`) stays with one job: the one
 you opened or pointed at, or whichever moved last. `Esc` closes what is open,
 then goes back to the map.
 
+You can also move the camera by hand. Turn the wheel or pinch to zoom in on
+the point under the pointer, drag to move the view, and double-click (or
+double-tap) a product or a district to move in on it. From the keyboard, `+`
+and `-` zoom and the arrow keys move the view. Map view holds the view you
+moved to until `M` or `Esc`. In Tour, the next shot takes the camera back. In
+Follow, moving the camera by hand switches to Map view. The view is not
+remembered between visits, and a wall display (`?kiosk=1`) has no camera to
+move by hand.
+
 **Sound** is off until you turn it on (bottom right, or `S`), and silent until
 your first click or key press even then, so the siren can never sound on page
 load. Every sound is synthesized in the page, with no audio files: a stamp, the
