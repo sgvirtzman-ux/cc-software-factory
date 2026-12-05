@@ -31,6 +31,8 @@
         : { side: 'floor', x: rect.x + f * rect.w, y: rect.y + (g === undefined ? 0.5 : g) * rect.h }
       districts.set(d.id, {
         id: d.id, name: d.name, hue: d.hue,
+        // Where its name is written: under this point of its front edge.
+        caption: { x: rect.x + (typeof d.captionAt === 'number' ? d.captionAt : 1) * rect.w, y: rect.y + rect.h },
         litOnly: d.litOnly === true, onlyWhenUsed: d.onlyWhenUsed === true,
         rect, lift: typeof d.lift === 'number' ? d.lift : 0.5,
         walls, wallHeight: walls ? d.wallHeight || 2.2 : 0, hatch,
@@ -41,9 +43,12 @@
     const station = (key, table, extra) => {
       const r = districts.get(table.district).rect
       const [fx, fy, fw, fh] = table.area
-      const area = { x: r.x + fx * r.w, y: r.y + fy * r.h, w: fw * r.w, h: fh * r.h }
+      const rect = ([ax, ay, aw, ah]) => ({ x: r.x + ax * r.w, y: r.y + ay * r.h, w: aw * r.w, h: ah * r.h })
+      const area = rect(table.area)
       const slots = (table.slots || []).map(([sx, sy]) => ({ x: r.x + sx * r.w, y: r.y + sy * r.h }))
-      stations.set(key, { key, district: table.district, area, bays: table.bays === true, slots, spacing: table.spacing || T.product.spacing, stand: table.stand || 0, ...extra })
+      // Where a job past the last bay stands: on the ground beside the district.
+      const rack = table.rack ? rect(table.rack) : null
+      stations.set(key, { key, district: table.district, area, bays: table.bays === true, slots, rack, spacing: table.spacing || T.product.spacing, stand: table.stand || 0, ...extra })
       nodes.set(key, { x: area.x + area.w / 2, y: area.y + area.h / 2, z: 0, station: true })
     }
     for (const s of T.stages) station(s.stage, s, { column: s.column })
@@ -92,12 +97,13 @@
 
   // Lay `capacity` cells out in an area, as large as they fit up to `spacing`
   // tiles apart. A crowded station shrinks its products; it never hides one.
-  function grid(area, capacity, spacing) {
+  // `wide` prefers a long row to a block, where two layouts fit equally well.
+  function grid(area, capacity, spacing, wide = false) {
     let best = null
     for (let cols = 1; cols <= capacity; cols++) {
       const rows = Math.ceil(capacity / cols)
       const size = Math.min(spacing, area.w / cols, area.h / rows)
-      if (!best || size > best.size + 1e-9) best = { cols, rows, size }
+      if (!best || size > best.size + 1e-9 || (wide && size > best.size - 1e-9)) best = { cols, rows, size }
     }
     const cells = []
     for (let i = 0; i < capacity; i++) {
@@ -136,6 +142,19 @@
     }
     while (slots.length && slots[slots.length - 1] === null) slots.pop()
     return slots
+  }
+
+  // The same for a station with `bays` of them: the first `bays` slots are the
+  // bays, and a job keeps its bay. Jobs past the last bay are on the rack, in
+  // the order they came, and the first of them takes a bay as soon as one is
+  // free. -> [bay 0, ..., bay n-1 (null when free), then the rack].
+  function assignBays(ids, before, bays) {
+    const slots = assign(ids, before)
+    const head = slots.slice(0, bays)
+    while (head.length < bays) head.push(null)
+    const rack = slots.slice(bays).filter(Boolean)
+    for (let i = 0; i < bays && rack.length; i++) if (head[i] === null) head[i] = rack.shift()
+    return [...head, ...rack]
   }
 
   // ---- What a product shows ---------------------------------------------------
@@ -228,15 +247,34 @@
     const pads = []
     const crew = []
     const rings = []
+    const racks = []
     const used = new Map([...geo.districts.keys()].map((id) => [id, 0]))
     for (const [key, station] of geo.stations) {
       const ids = at.get(key)
-      slots[key] = assign(ids, prev ? prev.slots[key] : null)
+      slots[key] = station.bays ? assignBays(ids, prev ? prev.slots[key] : null, concurrency) : assign(ids, prev ? prev.slots[key] : null)
       used.set(station.district, used.get(station.district) + ids.length)
-      // A bay per concurrent job, shown even when empty; overflow bays when more jobs are live.
-      const capacity = Math.max(station.bays ? concurrency : 0, slots[key].length)
+      // A bay per concurrent job, shown even when empty, and never more: a job past the last bay goes on the rack.
+      const capacity = station.bays ? concurrency : slots[key].length
       if (!capacity) continue
       const district = geo.districts.get(station.district)
+      const racked = station.bays ? slots[key].slice(concurrency) : []
+      if (racked.length) {
+        // On the rack a job is itself, small: its product, its number and its seals. Its crew and its
+        // lens stations are not drawn, so the bays stay the size they are. A rack that is very full
+        // shows its products `plain`, without the number and seals that would only run together.
+        const row = grid(station.rack, racked.length, T.product.rackSpacing, true)
+        // The sign that says how many stands at the head of the row.
+        racks.push({ station: key, district: station.district, count: racked.length, x: row[0].x - 0.9, y: row[0].y, z: liftAt(row[0].x - 0.9, row[0].y) })
+        row.forEach((cell, i) => {
+          const n = cleared(snapshot.byId.get(racked[i]))
+          products.push({
+            id: racked[i], station: key, district: station.district, slot: concurrency + i, racked: true, plain: cell.scale < T.product.rackPlain,
+            x: cell.x, y: cell.y, z: liftAt(cell.x, cell.y), stand: 0.05,
+            scale: cell.scale * T.product.rackScale,
+            facets: n, raw: n < 2,
+          })
+        })
+      }
       cells(station, capacity).forEach((cell, slot) => {
         const id = slots[key][slot] || null
         const view = id ? snapshot.byId.get(id) : null
@@ -256,7 +294,7 @@
         if (!id) return
         const n = cleared(view)
         const product = {
-          id, station: key, district: station.district, slot,
+          id, station: key, district: station.district, slot, racked: false,
           // z is the floor; `stand` is how far above it the bench, belt or turntable holds the product.
           x: cell.x, y: cell.y, z: district.lift, stand: station.stand,
           scale: cell.scale * (view.compact ? T.product.compactScale : 1),
@@ -318,8 +356,8 @@
       causes: Object.fromEntries(waiting.map((id) => { const c = snapshot.byId.get(id).cause; return [id, c ? c.kind : 'unknown'] })),
       calm: waiting.length === 0,
     }
-    return { districts, products, pads, slots, crew, rings, people, docks, alarm, byId: new Map(products.map((p) => [p.id, p])) }
+    return { districts, products, pads, slots, crew, rings, racks, people, docks, alarm, byId: new Map(products.map((p) => [p.id, p])) }
   }
 
-  OW.state = { geometry, place, grid, assign, liftAt, districtAt, toTile, cleared, tier }
+  OW.state = { geometry, place, grid, assign, assignBays, liftAt, districtAt, toTile, cleared, tier }
 })(globalThis.OpalWorks = globalThis.OpalWorks || {})

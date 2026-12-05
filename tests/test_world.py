@@ -111,6 +111,10 @@ every = set(transitions) | {t for ts in transitions.values() for t in ts} | term
 check("every stage the factory has is a station", set(stages) == every, set(stages) ^ every)
 districts = {d["id"] for d in tables["districts"]}
 check("every station is in a district", all(s["district"] in districts for s in tables["stages"]) and tables["unknown"]["district"] in districts)
+bayed = [s for s in tables["stages"] if s.get("bays")]
+check("the stations with bays are build and review, and each has a rack on the ground in front of its district",
+      {s["stage"] for s in bayed} == {"build", "review"} and all(s["rack"][1] >= 1 and 0 <= s["rack"][0] and s["rack"][0] + s["rack"][2] <= 1 for s in bayed)
+      and 0 < tables["product"]["rackScale"] < 1 and 0 < tables["product"]["rackPlain"] < 1, [s.get("rack") for s in bayed])
 
 columns = {}
 for label, listed in re.findall(r"\{ label: '([^']+)',[^}]*?stages: \[([^\]]*)\]", board):
@@ -201,6 +205,9 @@ check("every needs-human step in the demo names its cause, and the five are all 
       all(st.get("cause") for sc in scenarios for st in sc["steps"] if st["stage"] == "needs-human") and causes_named == {c["kind"] for c in tables["alarm"]["causes"]} - {"unknown"}, causes_named)
 check("the debug panel can force a job to any stage, for any cause, cut the power and hold the clock",
       all(x in sources["world/debug.js"] for x in ("demo.force(", "app.power(", "demo.pause(", "demo.step(", "T.alarm.causes", "T.stages")) and "OW.debug.create" in sources["world/main.js"])
+check("and add a demo job of any scenario, and raise or lower the demo's concurrency",
+      all(x in sources["world/debug.js"] for x in ("demo.add(", "demo.concurrency(", "T.demo.scenarios", "T.demo.maxConcurrency", "T.demo.maxExtras"))
+      and 1 <= tables["demo"]["maxExtras"] <= 40 and demo_cfg["concurrency"] < tables["demo"]["maxConcurrency"] <= 12)
 check("the demo runs as a workspace of three repos", len(demo_cfg["repos"]) == 3)
 check("every scenario says what it shows, under a name of its own",
       all(sc.get("what") and sc.get("titles") for sc in scenarios) and len({sc["name"] for sc in scenarios}) == len(scenarios))
@@ -261,7 +268,12 @@ check("the siren sounds for six seconds at most", al["sirenMs"] <= 6000 and "SIR
 check("an alarm that was already on gets two seconds of it at most", 0 < snd["shortSirenMs"] <= 2000, snd["shortSirenMs"])
 peaks = {name: max(v["gain"] for v in voices) for name, voices in sounds.items()}
 check("the siren is the quietest sound on the island but the hum", snd["hum"]["gain"] < snd["siren"]["gain"] < min(peaks.values()) and snd["siren"]["gain"] <= 0.1, (snd["siren"]["gain"], peaks))
-check("the hum is very quiet", 0 < snd["hum"]["gain"] <= 0.02)
+hum = snd["hum"]
+check("the hum is quiet", 0 < hum["gain"] <= 0.05)
+# A pure tone under 100 Hz is silence on a laptop or a television: the hum's overtones must reach what those can play.
+check("and can be heard on small speakers: low notes with their overtones, not a pure low tone",
+      hum["wave"] in ("sawtooth", "square") and all(60 <= f <= 200 for f in hum["freqs"]) and 300 <= hum["lowpass"] <= 800
+      and hum["lowpass"] >= 3 * min(hum["freqs"]) and "soft.frequency.value = h.lowpass" in audio_src, hum)
 check("nothing is loud: every note's level and the master's are held down", all(0 < g <= 0.35 for g in peaks.values()) and 0 < snd["master"] <= 0.6, peaks)
 check("the siren sweeps slowly between two pitches", 0 < snd["siren"]["sweepHz"] <= 1 and 200 <= snd["siren"]["low"] < snd["siren"]["high"] <= 1000)
 freqs = [f for voices in sounds.values() for v in voices if not v.get("noise") for f in (v["freq"] if isinstance(v["freq"], list) else [v["freq"]])]
@@ -315,6 +327,17 @@ check("the faint token is for hairlines and marks, never for words", contrast(ro
 check("every control shows a cyan focus ring", ":focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }" in page and "--active: var(--opal-cyan);" in page)
 unringed = [m for m in re.findall(r"([^{}]+)\{[^{}]*outline: none", stripped["world.html"]) if not re.fullmatch(r"\s*\.\w+ h2:focus\s*", m)]
 check("the ring is only ever taken off a heading that script moves focus to", not unringed, unringed)
+check("a district's name is a button that lists the jobs there, and a job on the rack says so",
+      '<div id="districts" class="products" role="group"' in page and "b.className = 'district'" in stripped["world/render.js"] and "onDistrict(d.id" in stripped["world/render.js"]
+      and "on the rack beside the bays" in stripped["world/render.js"] and "district: { id: d.id, name: d.name }" in stripped["world/main.js"]
+      and "v.district === trayOf.id" in stripped["world/hud.js"] and 'id="items-all"' in page)
+check("the list of jobs waiting for a person folds away under its heading, which is a button and goes on counting them",
+      '<button class="alerts-head" id="alerts-head" type="button" aria-expanded="true" aria-controls="alerts-list">' in page
+      and "$('alerts-list').hidden = away" in stripped["world/hud.js"] and "setAttribute('aria-expanded', String(!away))" in stripped["world/hud.js"]
+      and "onSetting('alerts', folded ? 'collapsed' : 'open')" in stripped["world/hud.js"] and "alerts: prefs.alerts" in stripped["world/main.js"])
+names = {d["id"]: d["name"] for d in tables["districts"]}
+check("the Drafting Table, the Control Gate and the Inspection Station go by those names, and no two districts share one",
+      (names["blueprint"], names["gate"], names["lens"]) == ("Drafting Table", "Control Gate", "Inspection Station") and len(set(names.values())) == len(names), names)
 check("the island is hidden from a screen reader; each job on it is a button with a name",
       '<canvas id="world" aria-hidden="true">' in page and "b.type = 'button'" in stripped["world/render.js"] and "setAttribute('aria-label', text)" in stripped["world/render.js"])
 hud_src = stripped["world/hud.js"]
@@ -472,14 +495,40 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
     same(r.snapshot.jobs.map((v) => v.repoColor), [T.repoColors[0], '#123456', T.repoColors[2], 'hsl(' + (h % 360) + ' 70% 72%)', null]), r.snapshot.jobs.map((v) => v.repoColor))
   world = OW.state.place(r.snapshot, null)
   const forge = world.products.filter((p) => p.station === 'build')
-  check('more live jobs than bays: overflow bays, nobody hidden',
-    forge.length === 5 && world.pads.filter((p) => p.station === 'build').length === 5 && new Set(forge.map((p) => p.x + ',' + p.y)).size === 5)
+  const benches = world.pads.filter((p) => p.station === 'build')
+  const onRack = forge.filter((p) => p.racked)
+  check('more live jobs than bays: the bays stay as they are, the rest go on the rack, nobody is hidden',
+    forge.length === 5 && benches.length === 3 && benches.every((p) => p.scale === 1 && !p.free) && same(onRack.map((p) => p.id), ['004-r', '005-r'])
+    && new Set(forge.map((p) => p.x.toFixed(2) + ',' + p.y.toFixed(2))).size === 5, [benches.length, onRack.map((p) => p.id)])
+  const forgeRect = OW.state.geometry().districts.get('forge').rect
+  check('the rack is a row of small products on the ground beside the district, with a count',
+    onRack.every((p) => p.scale < 0.6 && p.z === 0 && p.y > forgeRect.y + forgeRect.h && p.x > forgeRect.x && p.x < forgeRect.x + forgeRect.w && !p.plain) && onRack[0].y === onRack[1].y
+    && same(world.racks.map((k) => [k.station, k.count]), [['build', 2]]) && world.racks[0].x < onRack[0].x, [onRack, world.racks])
+  check('a job on the rack has no crew: only the jobs in the bays are being built', same(world.crew.filter((c) => !c.offDuty).map((c) => c.job).sort(), ['001-r', '002-r', '003-r']))
   delete io.files['jobs/002-r/job.json']
   r = await io.store.poll()
   const after = OW.state.place(r.snapshot, world)
-  check('a job keeps its bay when a neighbour leaves', ['001-r', '003-r', '004-r', '005-r'].every((id) => after.byId.get(id).slot === world.byId.get(id).slot))
+  check('a job keeps its bay when a neighbour leaves', ['001-r', '003-r'].every((id) => after.byId.get(id).slot === world.byId.get(id).slot && !after.byId.get(id).racked))
+  check('and the first job on the rack takes the bay that came free',
+    after.byId.get('004-r').slot === world.byId.get('002-r').slot && !after.byId.get('004-r').racked && after.byId.get('004-r').scale === 1
+    && after.byId.get('005-r').racked && same(after.racks.map((k) => k.count), [1]) && after.crew.some((c) => c.job === '004-r'), after.slots.build)
   check('a job that disappears leaves quietly', same(r.events.map((e) => [e.type, e.job, e.aged]), [['leave', '002-r', false]]), r.events)
   check('bays for concurrency even when empty', OW.state.place({ ...r.snapshot, jobs: [], byId: new Map() }, null).pads.filter((p) => p.station === 'review' && p.free).length === 3)
+  io.files['config.json'] = '{"concurrency": 5}'
+  r = await io.store.poll()
+  const roomy = OW.state.place(r.snapshot, after)
+  check('with more bays, nobody is on the rack', roomy.racks.length === 0 && roomy.products.every((p) => !p.racked) && roomy.pads.filter((p) => p.station === 'build').length === 5
+    && ['001-r', '003-r', '004-r'].every((id) => roomy.byId.get(id).slot === after.byId.get(id).slot))
+  io.files['config.json'] = '{"concurrency": 1}'
+  for (let i = 1; i <= 26; i++) put(io, '1' + String(i).padStart(2, '0') + '-q', 'review', { round: 1 })
+  r = await io.store.poll()
+  const packed = OW.state.place(r.snapshot, null)
+  const lensRack = packed.products.filter((p) => p.station === 'review' && p.racked)
+  check('one bay and a great many jobs: one turntable at full size, the rest on a rack that shows them plainly, each in a place of its own',
+    packed.rings.length === 1 && packed.rings[0].scale === 1 && packed.rings[0].job === '101-q' && lensRack.length === 25 && lensRack.every((p) => p.plain)
+    && new Set(lensRack.map((p) => p.x.toFixed(3) + ',' + p.y.toFixed(3))).size === 25 && packed.crew.every((c) => c.offDuty || c.job === '101-q' || c.district !== 'lens'), [packed.rings.length, lensRack.length])
+  check('a job keeps its bay by turns: who was first on the rack is first off it', same(OW.state.assignBays(['a', 'c', 'd', 'e'], ['a', 'b', 'c', 'd', 'e'], 3), ['a', 'd', 'c', 'e'])
+    && same(OW.state.assignBays(['a'], ['a'], 3), ['a', null, null]) && same(OW.state.assignBays(['a', 'b', 'c', 'd'], null, 2), ['a', 'b', 'c', 'd']))
 
   // ---- Events: one poll against the last ---------------------------------------
   io = folder({ 'config.json': '{}' }); io.dirs = ['jobs/', 'jobs/001-a/']
@@ -804,6 +853,37 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
   check('workspace mode: three repos, three of the board\'s colors', same([...colors].sort(), T.repoColors.slice(0, 3).sort()), [...colors])
   clock = 5000; r = await demo.poll()
   check('finished demo jobs age: compact, then hidden and counted', r.ok && r.snapshot.jobs.some((x) => x.compact) && r.snapshot.jobs.some((x) => x.done && !x.compact) && r.snapshot.hidden > 0)
+  // The debug panel's other holds on the demo: a job added by hand, and config.json's concurrency.
+  {
+    const at = (name) => T.demo.scenarios.findIndex((sc) => sc.name === name)
+    const plain = D.build(0, 300)
+    const extra = { n: 1, scenario: at('rejected'), start: 298.5 }
+    const withOne = D.build(0, 300, [extra])
+    const mine = withOne.folders.filter((f) => !plain.folders.includes(f))
+    check('an added job is one more folder, numbered apart from the scripted ones', mine.length === 1 && /^x01-/.test(mine[0]) && withOne.folders.length === plain.folders.length + 1, mine)
+    check('and changes nothing about the scripted jobs', [...plain.files].every(([path, text]) => withOne.files.get(path) === text))
+    const stageAt = (t) => { const b = D.build(0, t, [extra]); const j = b.files.get('jobs/' + mine[0] + '/job.json'); return j ? JSON.parse(j).stage : null }
+    check('it arrives at once and walks the scenario it was given', stageAt(300) === 'intake' && stageAt(298.5 + 20) === 'rejected' && JSON.parse(withOne.files.get('jobs/' + mine[0] + '/job.json')).title.startsWith('Demo: '), [stageAt(300), stageAt(318.5)])
+    check('and is tidied away like any other job', stageAt(298.5 + T.demo.keepSeconds + 1) === null && !D.build(0, 298.5 + T.demo.keepSeconds + 1, [extra]).folders.some((f) => f.startsWith('x')))
+    const src = D.createSource({ seed: 0, freeze: 300 })
+    const cfg = async () => JSON.parse(await src.text('config.json')).concurrency
+    check('the demo starts with the concurrency its config has', src.concurrency() === T.demo.config.concurrency && await cfg() === T.demo.config.concurrency && src.extras() === 0)
+    check('the concurrency can be raised and lowered, between 1 and a ceiling', src.concurrency(5) === 5 && await cfg() === 5 && src.concurrency(0) === 1 && await cfg() === 1
+      && src.concurrency(99) === T.demo.maxConcurrency && src.concurrency() === T.demo.maxConcurrency && src.concurrency('many') === T.demo.maxConcurrency)
+    src.concurrency(5)
+    const st = OW.data.createStore({ now: src.now, isColor: () => false, source: src })
+    let seen = await st.poll()
+    let land = OW.state.place(seen.snapshot, null)
+    check('the island keeps a bay for each: benches and turntables', seen.snapshot.config.concurrency === 5 && land.pads.filter((p) => p.station === 'build').length >= 5 && land.rings.length === 5, land.rings.length)
+    check('adding a job names the scenario it will play; with none named, each in turn', src.add('files') === 'files' && src.add() === T.demo.scenarios[1].name && src.add('no-such-scenario') === T.demo.scenarios[2].name && src.extras() === 3)
+    seen = await st.poll()
+    check('the next poll sees them arrive, like any new job', same(seen.events.map((e) => [e.type, e.job.split('-')[0], e.stage]), [['arrive', 'x01', 'intake'], ['arrive', 'x02', 'intake'], ['arrive', 'x03', 'intake']]), seen.events)
+    let full = 0; for (let i = 0; i < 60; i++) if (src.add() !== null) full++
+    check('only so many can be added at once', src.extras() === T.demo.maxExtras && full === T.demo.maxExtras - 3 && src.add('clean') === null)
+    src.step(T.demo.keepSeconds + 10); await src.list('jobs/')
+    check('and they are forgotten once their folders are gone, so more can be added', src.extras() === 0 && src.add('clean') === 'clean')
+  }
+
   clock = 500000; r = await demo.poll()
   const sizes = demo.cacheSizes()
   check('a long demo run stays small: old job folders go, and the caches with them', r.ok && built().folders.length <= 40 && sizes.rounds + sizes.decisions <= 80, [built().folders.length, sizes])
@@ -815,11 +895,12 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
   const box = (init) => { const m = new Map(Object.entries(init || {})); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)) }, m } }
   const none = PR.storage(() => box())
   check('with nothing chosen: the overview, no sound, no hum, auto quality, the usual motion, no kiosk',
-    same(PR.resolve(url(''), none), { kiosk: false, camera: 'overview', sound: false, hum: false, quality: 'auto', motion: 'auto' }), PR.resolve(url(''), none))
-  const kept = box({ 'opalworks.camera': 'tour', 'opalworks.sound': 'on', 'opalworks.hum': 'on', 'opalworks.quality': 'low', 'opalworks.motion': 'less' })
+    same(PR.resolve(url(''), none), { kiosk: false, camera: 'overview', sound: false, hum: false, quality: 'auto', motion: 'auto', alerts: 'open' }), PR.resolve(url(''), none))
+  const kept = box({ 'opalworks.camera': 'tour', 'opalworks.sound': 'on', 'opalworks.hum': 'on', 'opalworks.quality': 'low', 'opalworks.motion': 'less', 'opalworks.alerts': 'collapsed' })
   const mem = PR.storage(() => kept)
-  check('what was chosen last time comes back', same(PR.resolve(url('demo=1'), mem), { kiosk: false, camera: 'tour', sound: true, hum: true, quality: 'low', motion: 'less' }))
-  check('the URL wins over it', same(PR.resolve(url('camera=follow&sound=0&quality=high'), mem), { kiosk: false, camera: 'follow', sound: false, hum: true, quality: 'high', motion: 'less' }))
+  check('what was chosen last time comes back', same(PR.resolve(url('demo=1'), mem), { kiosk: false, camera: 'tour', sound: true, hum: true, quality: 'low', motion: 'less', alerts: 'collapsed' }))
+  check('the URL wins over it', same(PR.resolve(url('camera=follow&sound=0&quality=high'), mem), { kiosk: false, camera: 'follow', sound: false, hum: true, quality: 'high', motion: 'less', alerts: 'collapsed' })
+    && PR.resolve(url(''), PR.storage(() => box({ 'opalworks.alerts': 'sideways' }))).alerts === 'open')
   check('?sound=1 turns sound on; a value that makes no sense is ignored',
     PR.resolve(url('sound=1'), none).sound === true && PR.resolve(url('sound'), none).sound === true && PR.resolve(url('camera=orbit&quality=ultra'), none).camera === 'overview' && PR.resolve(url('quality=ultra'), none).quality === 'auto')
   check('a kiosk starts in Tour whatever was remembered, unless its link names a camera',
@@ -951,7 +1032,7 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
     au.state().enabled && !au.state().unlocked && made.length === 0 && au.play('stamp') === false && au.siren() === false && made.length === 0)
   check('the first click or key unlocks it, once', au.unlock() === true && au.unlock() === true && made.length === 1 && made[0].resumed >= 1 && au.state().unlocked)
   let cx = made[0]
-  check('the hum starts only then, and is very quiet', au.state().humming && Math.max(...cx.gains.flatMap((g) => g.gain.events.map((e) => (e[0] === 'line' ? e[1] : 0)))) <= SD.hum.gain + 1e-9)
+  check('the hum starts only then, and no louder than the tables say', au.state().humming && Math.max(...cx.gains.flatMap((g) => g.gain.events.map((e) => (e[0] === 'line' ? e[1] : 0)))) <= SD.hum.gain + 1e-9)
   au.hum(false)
   check('and stops when it is not wanted', !au.state().humming)
   const count = () => cx.nodes.length
@@ -1013,7 +1094,7 @@ if node:
     for line in lines:
         name, _, detail = line[5:].partition("  [")
         check(name, line.startswith("PASS "), detail.rstrip("]"))
-    check("the logic checks ran", r.returncode == 0 and len(lines) > 130, (r.stdout + r.stderr)[-2000:])
+    check("the logic checks ran", r.returncode == 0 and len(lines) > 140, (r.stdout + r.stderr)[-2000:])
 else:
     print("SKIP the page's logic checks (data, world state, crew, motion, demo, settings, words, quality, sound): no node on PATH")
 

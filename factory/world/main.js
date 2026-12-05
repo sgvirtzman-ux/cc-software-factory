@@ -13,9 +13,9 @@
    ?kiosk=1           a wall display: no status, links or menu; starts in Tour;
                       hides the pointer and the controls after three idle
                       seconds; goes fullscreen on the first click
-   ?debug=1           the debug panel: force a demo job to a stage, play an
-                      event or a sound, cut the power, pause the clock, see
-                      the numbers
+   ?debug=1           the debug panel: force a demo job to a stage, add a demo
+                      job, change the demo's concurrency, play an event or a
+                      sound, cut the power, pause the clock, see the numbers
 
    The camera, sound, hum, quality and motion choices made on the page are
    remembered in localStorage; the URL wins (prefs.js). */
@@ -131,6 +131,7 @@
 
   const hud = OW.hud.create({
     demo: Boolean(demo),
+    alerts: prefs.alerts,
     onOpen: open,
     onClose: close,
     onHover: (id) => { hovered = id; show() },
@@ -141,12 +142,18 @@
   const view = OW.render.create({
     canvas: document.getElementById('world'),
     layer: document.getElementById('products'),
+    places: document.getElementById('districts'),
     still: Boolean(demo && demo.frozen),
     reduced: lessMotion(),
     camera: prefs.camera,
     quality: prefs.quality,
     onOpen: open,
     onHover: (id) => { hovered = id; show() },
+    // A district's name was clicked: the list, narrowed to the jobs there.
+    onDistrict: (id) => {
+      const d = world && world.districts.find((x) => x.id === id)
+      if (d) hud.tray(true, { focus: true, district: { id: d.id, name: d.name } })
+    },
     onSound,
   })
   if (!view) {
@@ -193,7 +200,7 @@
     showSettings()
   }
 
-  // One of the Menu's other choices: hum, motion, quality.
+  // One of the page's other choices: hum, motion, quality, and whether the list of waiting jobs is folded away.
   function set(key, value) {
     prefs[key] = value
     remember(key, value)

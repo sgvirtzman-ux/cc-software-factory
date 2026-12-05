@@ -21,17 +21,26 @@
    tile heights. state.js turns them into isometric tile coordinates. A station's
    `area`, a bay's `slots` and a crew member's `at` are fractions of the
    district's rectangle; a crew `post` is in tiles from the product it works on,
-   and a lens station's `stands` are in map units from its turntable. */
+   and a lens station's `stands` are in map units from its turntable.
+
+   A district's name is written under its front corner, or `captionAt` of the
+   way along its front edge where the corner is crowded.
+
+   A station with `bays` keeps one bay per concurrent job. A job past the last
+   bay stands on the `rack`, small, until a bay comes free. A rack is an area
+   like any other, but outside the district's rectangle (so past 1): one row
+   on the open ground along its front edge, where it is in nothing's way. */
 (function (OW) {
   OW.tables = /* tables:begin */ {
     "stages": [
       { "stage": "intake", "stand": 0.4, "column": "Intake", "district": "receiving", "live": true, "area": [0.16, 0.46, 0.6, 0.3] },
       { "stage": "needs-info", "stand": 0.5, "column": "Intake", "district": "receiving", "area": [0.1, 0.1, 0.44, 0.2] },
       { "stage": "spec", "stand": 0.5, "column": "Spec", "district": "blueprint", "live": true, "area": [0.2, 0.34, 0.6, 0.42] },
-      { "stage": "build", "stand": 0.45, "column": "Build", "district": "forge", "live": true, "bays": true, "spacing": 3.2, "area": [0.1, 0.3, 0.84, 0.6] },
+      { "stage": "build", "stand": 0.45, "column": "Build", "district": "forge", "live": true, "bays": true, "spacing": 3.2, "area": [0.1, 0.3, 0.84, 0.6],
+        "rack": [0.142, 1.0625, 0.4, 0.175] },
       { "stage": "gate", "stand": 0.12, "column": "Build", "district": "gate", "live": true, "area": [0.2, 0.2, 0.6, 0.6] },
       { "stage": "review", "stand": 0.16, "column": "Review", "district": "lens", "live": true, "bays": true, "spacing": 5.6, "area": [0.08, 0.08, 0.84, 0.84],
-        "slots": [[0.192, 0.792], [0.742, 0.792], [0.742, 0.242]] },
+        "slots": [[0.192, 0.792], [0.742, 0.792], [0.742, 0.242]], "rack": [0.033, 1.042, 0.783, 0.117] },
       { "stage": "approve", "stand": 0.25, "column": "Approve", "district": "tower", "live": true, "area": [0.14, 0.42, 0.56, 0.5] },
       { "stage": "merging", "stand": 0.12, "column": "Approve", "district": "mainline", "live": true, "area": [0.12, 0.2, 0.7, 0.55] },
       { "stage": "needs-human", "stand": 0.06, "column": "Needs human", "district": "alarm", "area": [0.26, 0.34, 0.56, 0.52] },
@@ -93,10 +102,10 @@
 
     "districts": [
       { "id": "receiving", "name": "Receiving Dock", "hue": "cyan", "at": [-12.6, 8.4], "size": [8, 6], "lift": 0.5, "walls": "xy", "wallHeight": 2.6, "hatch": ["x", 0.74] },
-      { "id": "blueprint", "name": "Blueprint Terrace", "hue": "blue", "at": [-4.2, 6.2], "size": [6, 6], "lift": 1, "walls": "xy", "wallHeight": 1.9, "hatch": ["x", 0.72] },
+      { "id": "blueprint", "name": "Drafting Table", "hue": "blue", "at": [-4.2, 6.2], "size": [6, 6], "lift": 1, "walls": "xy", "wallHeight": 1.9, "hatch": ["x", 0.72] },
       { "id": "forge", "name": "Forge Floor", "hue": "purple", "at": [5.8, 7.9], "size": [12, 8], "lift": 0.5, "walls": "xy", "wallHeight": 3, "hatch": ["x", 0.8] },
-      { "id": "gate", "name": "Gate Arch", "hue": "blue", "at": [14.3, 12.6], "size": [4, 3.5], "lift": 0.5, "walls": "", "hatch": ["floor", 0.5, 0.5] },
-      { "id": "lens", "name": "Lens Ring", "hue": "blue", "at": [10.2, 21], "size": [12, 12], "lift": 0.5, "walls": "xy", "wallHeight": 2.1, "hatch": ["x", 0.4] },
+      { "id": "gate", "name": "Control Gate", "hue": "blue", "at": [14.3, 12.6], "size": [4, 3.5], "lift": 0.5, "walls": "", "hatch": ["floor", 0.5, 0.5] },
+      { "id": "lens", "name": "Inspection Station", "captionAt": 0.84, "hue": "blue", "at": [10.2, 21], "size": [12, 12], "lift": 0.5, "walls": "xy", "wallHeight": 2.1, "hatch": ["x", 0.4] },
       { "id": "tower", "name": "Control Tower", "hue": "purple", "at": [12.6, 30.9], "size": [6, 5], "lift": 0.5, "walls": "", "hatch": ["floor", 0.84, 0.5] },
       { "id": "mainline", "name": "Main Line", "hue": "blue", "at": [4.2, 32], "size": [8, 4], "lift": 0.5, "walls": "", "hatch": ["floor", 0.9, 0.2] },
       { "id": "done", "name": "Done Shelf", "hue": "purple", "at": [-5, 30], "size": [8, 5], "lift": 0.5, "walls": "x", "wallHeight": 2.3, "hatch": ["x", 0.9] },
@@ -162,7 +171,7 @@
       "approve>needs-human": ["approve", "merging", "hub", "needs-human"]
     },
 
-    "product": { "spacing": 2.3, "compactScale": 0.55, "slowRisk": "high", "slowBy": 1.35 },
+    "product": { "spacing": 2.3, "compactScale": 0.55, "rackScale": 0.55, "rackSpacing": 1.5, "rackPlain": 0.47, "slowRisk": "high", "slowBy": 1.35 },
 
     "timing": {
       "pollMs": 2000,
@@ -264,7 +273,7 @@
       "minGapMs": 90,
       "shortSirenMs": 1800,
       "siren": { "wave": "triangle", "low": 466, "high": 622, "sweepHz": 0.5, "detune": 6, "gain": 0.07 },
-      "hum": { "wave": "sine", "freqs": [55, 82.5], "wobbleHz": 0.2, "gain": 0.012 },
+      "hum": { "wave": "sawtooth", "freqs": [98, 147], "lowpass": 560, "wobbleHz": 0.2, "gain": 0.04 },
       "sounds": {
         "thunk": [
           { "wave": "sine", "freq": [150, 55], "ms": 150, "gain": 0.3 },
@@ -307,6 +316,8 @@
       "minGapSeconds": 24,
       "liveShare": 2.6,
       "keepSeconds": 900,
+      "maxExtras": 24,
+      "maxConcurrency": 8,
       "config": {
         "concurrency": 3,
         "max_rounds": 3,
@@ -599,7 +610,7 @@
         },
         {
           "name": "rounds-exhausted",
-          "what": "three rounds of CHANGES: a jam at the lens ring, and a person merges the PR anyway",
+          "what": "three rounds of CHANGES: a jam at the Inspection Station, and a person merges the PR anyway",
           "job": { "risk": "low", "surfaces": [] },
           "titles": ["Demo: tidy up the rounding helpers", "Demo: rename the memory keys"],
           "steps": [

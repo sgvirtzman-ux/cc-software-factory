@@ -767,7 +767,7 @@
       pen.drum(spot.x, spot.y, spot.z, 0.14, 0.1, mix(STEEL, C.white, 0.14))
       out.beacons.push({ x: spot.x, y: spot.y, z: spot.z + 0.1, district: d.id })
     }
-    caption(pen, d.name, r.x + r.w, r.y + r.h, 0, true)
+    caption(pen, d.name, d.caption.x, d.caption.y, 0, true)
 
     // What this district lights: its box up to the top of its walls, and anything taller in it.
     const hull = (x, y, w, dd, top, m) => [pen.pt(x - m, y + dd + m, -0.1), pen.pt(x + w + m, y + dd + m, -0.1), pen.pt(x + w + m, y - m, -0.1), pen.pt(x + w + m, y - m, top), pen.pt(x - m, y - m, top), pen.pt(x - m, y + dd + m, top)]

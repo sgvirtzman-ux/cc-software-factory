@@ -16,7 +16,10 @@
    through its work.
 
    The debug panel can also take hold of the stand-in: force a job to a stage,
-   pause the clock or step it. */
+   pause the clock or step it, add a job of its own that starts now and plays
+   any scenario, and change config.json's `concurrency` (how many bays the
+   island keeps). The scripted jobs go on as written through all of it: about
+   three at work at a time, whatever the concurrency says. */
 (function (OW) {
   const T = OW.tables
   const D = T.demo
@@ -26,6 +29,8 @@
   const TERMINAL = new Set(T.terminal)
   const EPOCH = Date.UTC(2026, 0, 5, 9, 0, 0)
   const COST = { intake: 0.04, spec: 0.09, build: 0.31, gate: 0, review: 0.12, approve: 0.05 }
+  const FOLDER_ONLY = 1.5 // seconds a job's folder is there before its job.json is
+  const EXTRA = 5000 // jobs added by hand count from here, clear of the scripted ones
 
   function seeded(seed) {
     let s = seed >>> 0
@@ -66,12 +71,16 @@
   }
 
   // Job number k of a run: who it is and when each of its stages starts.
-  function script(seed, k) {
+  // `extra` is a job added by hand, { n, scenario, start }: it plays the
+  // scenario it was given from the second it was given, under a number of its
+  // own (x01, x02, ...) so it can never be taken for a scripted one.
+  function script(seed, k, extra = null) {
     const rand = seeded(seed * 7919 + k * 104729 + 1)
-    const scenario = SCENARIOS[scenarioOf(seed, k)]
+    const scenario = SCENARIOS[extra ? extra.scenario : scenarioOf(seed, k)]
     const job = scenario.job
     const title = scenario.titles[Math.floor(rand() * scenario.titles.length)]
-    const start = startOf(seed, k) + rand() * 4
+    const jitter = rand() * 4
+    const start = extra ? extra.start : startOf(seed, k) + jitter
     // Each stage a little longer or shorter, the whole run still the scripted length.
     const raw = scenario.steps.map((s) => s.seconds * (0.88 + rand() * 0.24))
     const scale = scenario.steps.reduce((n, s) => n + s.seconds, 0) / raw.reduce((n, s) => n + s, 0)
@@ -81,7 +90,7 @@
     const repo = REPOS[Math.floor(rand() * REPOS.length)]
     const deliverable = job.deliverable || 'code'
     return {
-      k, id: `${number(k)}-${slug(title)}`, title, scenario: scenario.name, steps: scenario.steps, start, begins, repo,
+      k, id: `${extra ? `x${String(extra.n).padStart(2, '0')}` : number(k)}-${slug(title)}`, title, scenario: scenario.name, steps: scenario.steps, start, begins, repo,
       risk: job.risk, surfaces: job.surfaces, deliverable, rescoped: job.rescoped === true, git: job.git === true,
       reopen: job.reopen === true, splits: REPOS.filter((r) => r !== repo).slice(0, job.splits || 0),
       ...route(job.risk, job.surfaces, deliverable),
@@ -113,7 +122,7 @@
     const tau = t - s.start
     if (tau < 0) return null
     const files = new Map()
-    if (tau < 1.5) return files // the folder is there a moment before job.json is
+    if (tau < FOLDER_ONLY) return files // the folder is there a moment before job.json is
     const steps = s.steps
     let i = 0
     while (i < steps.length - 1 && tau >= s.begins[i + 1]) i++
@@ -201,7 +210,7 @@
       gate: now.gate === 'pending' ? null : now.gate,
       reviews: now.reviews,
       cost_usd: Math.round(cost * 100) / 100,
-      started: stamp(s.start + 1.5),
+      started: stamp(s.start + FOLDER_ONLY),
       ended: TERMINAL.has(stage) ? stamp(s.start + s.begins[steps.length - 1]) : null,
     }, null, 2))
     return files
@@ -209,20 +218,22 @@
 
   // Every file of the fake factory at second `t`: "jobs/<id>/<file>" -> text.
   // A job's folder goes away `keepSeconds` after it started, as when someone
-  // tidies factory/jobs/, so a long run never grows.
-  function build(seed, t) {
+  // tidies factory/jobs/, so a long run never grows. `extras` are the jobs
+  // added by hand; they change nothing about the scripted ones.
+  function build(seed, t, extras = []) {
     const files = new Map([['config.json', JSON.stringify(D.config)]])
     const folders = []
-    const n = SCENARIOS.length
-    const first = Math.max(0, (Math.floor((t - D.keepSeconds) / CYCLE) - 1) * n)
-    for (let k = first; startOf(seed, k) <= t; k++) {
-      const s = script(seed, k)
-      if (s.start <= t - D.keepSeconds) continue
+    const put = (s) => {
+      if (s.start <= t - D.keepSeconds) return
       const own = jobFiles(s, t)
-      if (!own) continue
+      if (!own) return
       folders.push(s.id)
       for (const [name, text] of own) files.set(`jobs/${s.id}/${name}`, text)
     }
+    const n = SCENARIOS.length
+    const first = Math.max(0, (Math.floor((t - D.keepSeconds) / CYCLE) - 1) * n)
+    for (let k = first; startOf(seed, k) <= t; k++) put(script(seed, k))
+    for (const x of extras) put(script(seed, EXTRA + x.n, x))
     return { files, folders }
   }
 
@@ -272,13 +283,20 @@
     let running = freeze === null ? performance.now() : null
     const seconds = () => banked + (running === null ? 0 : ((performance.now() - running) / 1000) * rate)
     const forced = new Map() // job -> { stage, cause }
+    const extras = [] // jobs added by hand: { n, scenario, start }
+    let added = 0
+    let bays = null // config.json's concurrency, once the debug panel has changed it
     let built = null
     let builtAt = -Infinity
     // One poll reads many files; give them all the same moment.
     const fs = () => {
       if (performance.now() - builtAt > 200) {
-        built = build(run, seconds())
-        for (const [id, to] of forced) force(built, id, to, seconds())
+        const now = seconds()
+        // An added job's folder is tidied away like any other; it is forgotten then.
+        for (let i = extras.length - 1; i >= 0; i--) if (extras[i].start <= now - D.keepSeconds) extras.splice(i, 1)
+        built = build(run, now, extras)
+        if (bays !== null) built.files.set('config.json', JSON.stringify({ ...D.config, concurrency: bays }))
+        for (const [id, to] of forced) force(built, id, to, now)
         builtAt = performance.now()
       }
       return built
@@ -304,6 +322,25 @@
       },
       get paused() { return running === null },
       step(by) { banked += by; stale() },
+      // Add a job that arrives now and plays the scenario called `name`, or
+      // with no name the scenarios in turn. -> the scenario's name, or null
+      // when there are already as many added jobs as the demo will hold.
+      add(name) {
+        if (extras.length >= D.maxExtras) return null
+        const named = SCENARIOS.findIndex((sc) => sc.name === name)
+        const scenario = named !== -1 ? named : added % SCENARIOS.length
+        // Its job.json is there at once, so the next poll sees it arrive, even with the clock held.
+        extras.push({ n: ++added, scenario, start: seconds() - FOLDER_ONLY })
+        stale()
+        return SCENARIOS[scenario].name
+      },
+      extras: () => extras.length,
+      // config.json's concurrency: how many bays the island keeps. Given a
+      // number, sets it (1 to maxConcurrency). -> what it is now.
+      concurrency(wanted) {
+        if (Number.isFinite(wanted)) { bays = Math.min(D.maxConcurrency, Math.max(1, Math.round(wanted))); stale() }
+        return bays === null ? D.config.concurrency : bays
+      },
     }
   }
 

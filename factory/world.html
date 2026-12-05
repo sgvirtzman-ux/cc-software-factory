@@ -59,10 +59,13 @@
   /* The island, and a button over each product on it. */
   #world { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   .products { position: fixed; inset: 0; pointer-events: none; }
-  .product {
+  .product, .district {
     position: absolute; top: 0; left: 0; padding: 0; border: 0; border-radius: 12px;
     background: none; cursor: pointer; pointer-events: auto;
   }
+  /* A district's name is painted on the canvas; the button over it lists the jobs there. */
+  .district { border-radius: 6px; }
+  .district:hover { box-shadow: inset 0 -1.5px 0 var(--muted); }
 
   /* Top left: the title plate for the job in focus, and under it who is waiting for a person. */
   .left {
@@ -92,11 +95,16 @@
 
   /* Waiting for a person: every job in the Alarm Bay and on the Hand-off Pad, with what to do about it. */
   .alerts { display: grid; gap: 5px; justify-items: start; max-width: 100%; }
+  /* The heading is a button: it folds the tiles under it away, and brings them back. */
   .alerts-head {
-    display: flex; align-items: center; gap: 7px; padding: 2px 10px 2px 8px; border-radius: 999px;
+    display: flex; align-items: center; gap: 7px; padding: 2px 9px 2px 8px; border-radius: 999px;
     background: color-mix(in srgb, var(--charcoal) 88%, transparent); border: 1px solid var(--line);
     font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--muted);
+    cursor: pointer; pointer-events: auto;
   }
+  .alerts-head:hover { background: var(--card-hover); }
+  .alerts-head .fold { width: 0; height: 0; margin-left: 2px; border: 4px solid transparent; border-top: 5px solid currentColor; border-bottom: 0; }
+  .alerts-head[aria-expanded="false"] .fold { border: 4px solid transparent; border-left: 5px solid currentColor; border-right: 0; }
   .alerts-head.human { border-color: var(--human); color: color-mix(in srgb, var(--human) 62%, #fff); }
   .alerts-head .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--changes); }
   .alerts-head.human .lamp { background: var(--human); animation: pulse 2s ease-in-out infinite; }
@@ -178,7 +186,7 @@
 
   /* ?debug=1: take hold of the demo, cut the power, see the numbers. */
   .debug {
-    position: fixed; left: 16px; bottom: 62px; width: min(340px, calc(100vw - 32px)); max-height: calc(100vh - 240px); overflow: auto;
+    position: fixed; left: 16px; bottom: 62px; width: min(340px, calc(100vw - 32px)); max-height: calc(100vh - 290px); overflow: auto;
     padding: 10px 12px 12px; border: 1px dashed var(--faint); border-radius: 10px; background: var(--panel);
     font-family: var(--mono); font-size: 11px; color: var(--muted); display: grid; gap: 8px;
   }
@@ -231,7 +239,9 @@
     bottom: 62px; width: min(860px, calc(100vw - 32px)); max-height: min(62vh, 560px);
     display: grid; grid-template-rows: auto 1fr;
   }
-  .tray header { display: flex; align-items: center; padding: 10px 12px 8px 16px; border-bottom: 1px solid var(--line); }
+  .tray header { display: flex; align-items: center; gap: 10px; padding: 10px 12px 8px 16px; border-bottom: 1px solid var(--line); }
+  .tray .all { padding: 1px 9px; border: 1px solid var(--line); border-radius: 999px; background: none; cursor: pointer; font-size: 12px; color: var(--muted); }
+  .tray .all:hover { color: var(--text); border-color: var(--muted); }
   .tray h2 { margin: 0; font-size: 13px; font-weight: 600; }
   .tray-body { overflow: auto; min-height: 0; }
   .tray table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
@@ -340,7 +350,7 @@
 
   /* No canvas to draw on: the list is the page. */
   .no-canvas { overflow: auto; }
-  .no-canvas #world, .no-canvas .products, .no-canvas .corner.bottom-right, .no-canvas .corner.bottom-left, .no-canvas #items-close, .no-canvas .ticker { display: none; }
+  .no-canvas #world, .no-canvas .products, .no-canvas #items-all, .no-canvas .corner.bottom-right, .no-canvas .corner.bottom-left, .no-canvas #items-close, .no-canvas .ticker { display: none; }
   .no-canvas .left { position: static; margin: 16px; }
   .no-canvas .tray { position: static; width: auto; max-height: none; margin: 16px; }
 
@@ -364,6 +374,7 @@
 <!-- The island. Each job on it also has a button in #products, so it can be reached without a mouse. -->
 <canvas id="world" aria-hidden="true"></canvas>
 <div id="products" class="products" role="group" aria-label="Jobs on the island"></div>
+<div id="districts" class="products" role="group" aria-label="Districts: list the jobs in one"></div>
 
 <div class="left">
   <section class="plate" id="plate" aria-label="Job in focus">
@@ -380,7 +391,7 @@
   </section>
   <!-- Who is waiting for a person, and what to do about it: the board's words for the card. -->
   <nav class="alerts" id="alerts" aria-label="Waiting for a person" hidden>
-    <div class="alerts-head" id="alerts-head"></div>
+    <button class="alerts-head" id="alerts-head" type="button" aria-expanded="true" aria-controls="alerts-list"></button>
     <ul id="alerts-list"></ul>
   </nav>
 </div>
@@ -427,7 +438,7 @@
   <div class="menu-body">
     <h3 id="menu-settings">Settings</h3>
     <label class="setting"><input type="checkbox" id="set-sound"><span>Sound</span><small id="set-sound-note">Off until you turn it on. The siren sounds for six seconds, then stops.</small></label>
-    <label class="setting"><input type="checkbox" id="set-hum"><span>Conveyor hum</span><small>Very quiet, and only while sound is on.</small></label>
+    <label class="setting"><input type="checkbox" id="set-hum"><span>Conveyor hum</span><small>Quiet, and only while sound is on.</small></label>
     <label class="setting"><input type="checkbox" id="set-motion"><span>Less motion</span><small id="set-motion-note">No shake, no bursts, and a camera that cuts instead of travelling.</small></label>
     <fieldset class="setting" id="set-camera">
       <legend>Camera</legend>
@@ -463,6 +474,7 @@
 <section class="tray" id="items" aria-labelledby="items-title" hidden>
   <header>
     <h2 id="items-title">Items</h2>
+    <button class="all" id="items-all" type="button" hidden>Show every job</button>
     <button class="close" id="items-close" type="button" aria-label="Close the list">×</button>
   </header>
   <div class="tray-body">

@@ -67,7 +67,7 @@
     g.restore()
   }
 
-  // The gate arch's lamp row. mode: off, run (ticking through), pass, fail.
+  // The lamp row on the Control Gate's arch. mode: off, run (ticking through), pass, fail.
   function gateLamps(pen, gate, mode, t) {
     for (let i = 0; i < 4; i++) {
       const y = gate.y - 0.96 + i * 0.64

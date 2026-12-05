@@ -9,7 +9,10 @@
    gate's chime and its buzz, a merge chime, a six-note jingle when a job
    sails, and the siren: two voices sweeping slowly between two pitches, kept
    quiet, six seconds at the very most. A conveyor hum, quieter still, is a
-   setting of its own. All of it is original: no theme, no jingle anyone owns.
+   setting of its own: two low notes with their overtones left in, softened by
+   a filter, because a pure low tone is one that a laptop's or a television's
+   speakers can't play at all. All of it is original: no theme, no jingle
+   anyone owns.
 
    create({ make }) takes the function that makes an AudioContext, so a test
    can hand it a stand-in and read back what was scheduled. No DOM in here. */
@@ -198,12 +201,17 @@
         depth.gain.value = h.gain * 0.3
         wobble.connect(depth)
         depth.connect(g.gain)
+        // The notes' overtones are what small speakers can play; the filter takes the buzz off them.
+        const soft = ctx.createBiquadFilter()
+        soft.type = 'lowpass'
+        soft.frequency.value = h.lowpass
+        soft.connect(g)
         const nodes = [wobble]
         for (const f of h.freqs) {
           const o = ctx.createOscillator()
           o.type = h.wave
           o.frequency.value = f
-          o.connect(g)
+          o.connect(soft)
           nodes.push(o)
         }
         g.connect(master)
