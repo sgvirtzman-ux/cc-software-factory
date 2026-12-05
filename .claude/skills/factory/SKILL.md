@@ -31,17 +31,18 @@ PR and merge. You never call the tracker or the host yourself:
 ## The pipeline
 
 ```
-intake (fable)     → ACCEPT (scope possibly changed) | NEEDS-INFO | REJECT, posted as an issue comment
+intake (fable*)    → ACCEPT (scope possibly changed) | NEEDS-INFO | REJECT, posted as an issue comment
 route (script)     → reviewers + models from risk/surfaces via config.json
 worktree           → the job's branch (factory/<job-id> by default) from origin/<base>
-spec-writer (opus) → spec.md
-builder (opus)     → commits and pushes; on GitHub, `job advance … gate` opens the draft PR
+spec-writer (opus*) → spec.md
+builder (opus*)    → commits and pushes; on GitHub, `job advance … gate` opens the draft PR
 gate (script)      → checks.sh; FAIL → builder gets the log, no reviewers spawned
 reviewers (routed) → parallel, WAIT FOR ALL; CHANGES → builder → gate → reviewers
-approver (opus)    → APPROVE: sync origin/<base>, gate, then merge the PR (github)
+approver (opus*)   → APPROVE: sync origin/<base>, gate, then merge the PR (github)
                               or push the branch and hand it off (git)
                               or, with deliverable files, put them on the ticket and hand off
                      ESCALATE: decision on the PR (github) or the issue, label factory:needs-human
+* frontmatter default; config.json agent_models overrides it
 ```
 
 A job delivers `code` (a branch and a PR), `files` (SQL scripts or data the
@@ -101,8 +102,15 @@ agent and for the human, not for you. Your context has to last the whole run.
 Spawn every agent with the Agent tool, in the background, with
 `subagent_type` set to the agent's name. Pass `model` from `job.json`
 `agents` for the reviewers, every time: their frontmatter names none, so
-`config.json` routing is the only place their model is set. Never pass it for
-intake, spec-writer, builder or approver: their frontmatter sets it. Each agent replies with one line;
+`config.json` routing is the only place their model is set. Before every
+spawn of intake, spec-writer, builder or approver (a new builder in a later
+round or session, intake again after needs-info, and any respawn on resume
+too), run `factory/bin/job model <agent>`. If it prints a model, pass it as
+`model`; if it prints nothing, pass no `model`, and the agent's frontmatter
+sets it. If it exits non-zero, don't spawn the agent: stop that job and tell
+the user the message. Pass any warning it prints on to the user. Resuming an
+agent with `SendMessage` takes no model: it keeps the one it was spawned
+with. Each agent replies with one line;
 you are notified when it finishes, and you advance that job then. While agents
 run, don't poll and don't wait: end your turn with a one-line status.
 

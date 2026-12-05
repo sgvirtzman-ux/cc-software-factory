@@ -153,7 +153,9 @@ DESIGN.md                     how it works and why
 [`DESIGN.md`](DESIGN.md) explains each decision. "routed" means the model comes
 from `factory/config.json`: `routing` picks the code and silent-failure
 reviewers' per risk, and `surface_reviewers` picks the UX, UI, security and db
-reviewers'. Reviewers in `advisory_reviewers` are on trial: they review every
+reviewers'. The `fable` and `opus` shown for intake, spec-writer, builder and
+approver are their frontmatter defaults, which `agent_models` in
+`factory/config.json` can override. Reviewers in `advisory_reviewers` are on trial: they review every
 round, but their CHANGES don't send a job back or block approval, and the
 approver records whether each of their findings held up. Take a reviewer off
 that list to give it a veto.
