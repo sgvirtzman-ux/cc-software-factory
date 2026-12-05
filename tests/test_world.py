@@ -261,7 +261,12 @@ check("the siren sounds for six seconds at most", al["sirenMs"] <= 6000 and "SIR
 check("an alarm that was already on gets two seconds of it at most", 0 < snd["shortSirenMs"] <= 2000, snd["shortSirenMs"])
 peaks = {name: max(v["gain"] for v in voices) for name, voices in sounds.items()}
 check("the siren is the quietest sound on the island but the hum", snd["hum"]["gain"] < snd["siren"]["gain"] < min(peaks.values()) and snd["siren"]["gain"] <= 0.1, (snd["siren"]["gain"], peaks))
-check("the hum is very quiet", 0 < snd["hum"]["gain"] <= 0.02)
+hum = snd["hum"]
+check("the hum is quiet", 0 < hum["gain"] <= 0.05)
+# A pure tone under 100 Hz is silence on a laptop or a television: the hum's overtones must reach what those can play.
+check("and can be heard on small speakers: low notes with their overtones, not a pure low tone",
+      hum["wave"] in ("sawtooth", "square") and all(60 <= f <= 200 for f in hum["freqs"]) and 300 <= hum["lowpass"] <= 800
+      and hum["lowpass"] >= 3 * min(hum["freqs"]) and "soft.frequency.value = h.lowpass" in audio_src, hum)
 check("nothing is loud: every note's level and the master's are held down", all(0 < g <= 0.35 for g in peaks.values()) and 0 < snd["master"] <= 0.6, peaks)
 check("the siren sweeps slowly between two pitches", 0 < snd["siren"]["sweepHz"] <= 1 and 200 <= snd["siren"]["low"] < snd["siren"]["high"] <= 1000)
 freqs = [f for voices in sounds.values() for v in voices if not v.get("noise") for f in (v["freq"] if isinstance(v["freq"], list) else [v["freq"]])]
@@ -951,7 +956,7 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
     au.state().enabled && !au.state().unlocked && made.length === 0 && au.play('stamp') === false && au.siren() === false && made.length === 0)
   check('the first click or key unlocks it, once', au.unlock() === true && au.unlock() === true && made.length === 1 && made[0].resumed >= 1 && au.state().unlocked)
   let cx = made[0]
-  check('the hum starts only then, and is very quiet', au.state().humming && Math.max(...cx.gains.flatMap((g) => g.gain.events.map((e) => (e[0] === 'line' ? e[1] : 0)))) <= SD.hum.gain + 1e-9)
+  check('the hum starts only then, and no louder than the tables say', au.state().humming && Math.max(...cx.gains.flatMap((g) => g.gain.events.map((e) => (e[0] === 'line' ? e[1] : 0)))) <= SD.hum.gain + 1e-9)
   au.hum(false)
   check('and stops when it is not wanted', !au.state().humming)
   const count = () => cx.nodes.length
