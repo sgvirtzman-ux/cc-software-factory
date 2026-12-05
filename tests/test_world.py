@@ -341,6 +341,9 @@ check("the Drafting Table, the Control Gate and the Inspection Station go by tho
 check("the island is hidden from a screen reader; each job on it is a button with a name",
       '<canvas id="world" aria-hidden="true">' in page and "b.type = 'button'" in stripped["world/render.js"] and "setAttribute('aria-label', text)" in stripped["world/render.js"])
 hud_src = stripped["world/hud.js"]
+check("the title plate counts the jobs on the factory floor, not on the island",
+      "s'} on the factory floor`" in hud_src and "'No jobs on the factory floor'" in hud_src
+      and "s'} on the island`" not in hud_src and "'No jobs on the island'" not in hud_src)
 keydown = hud_src[hud_src.index("document.addEventListener('keydown'"):]
 keys = re.findall(r"key === '([^']+)'", keydown) + re.findall(r"key !== '([^']+)'", keydown)
 shown = re.findall(r"<dt><kbd>([^<]+)</kbd></dt>", page)

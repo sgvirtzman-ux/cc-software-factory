@@ -234,7 +234,7 @@
       if (!view) {
         const n = snapshot.jobs.length
         fill($('plate-kicker'), 'Opal Works')
-        $('plate-title').textContent = n ? `${n} job${n === 1 ? '' : 's'} on the island` : 'No jobs on the island'
+        $('plate-title').textContent = n ? `${n} job${n === 1 ? '' : 's'} on the factory floor` : 'No jobs on the factory floor'
         $('plate-sub').textContent = `${snapshot.running} running · ${money(snapshot.cost)} API-equivalent`
           + (snapshot.hidden ? ` · ${snapshot.hidden} finished over ${snapshot.hideDays}d ago, hidden` : '')
         return
