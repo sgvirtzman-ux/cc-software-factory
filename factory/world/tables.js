@@ -103,7 +103,7 @@
     "districts": [
       { "id": "receiving", "name": "Receiving Dock", "hue": "cyan", "at": [-12.6, 8.4], "size": [8, 6], "lift": 0.5, "walls": "xy", "wallHeight": 2.6, "hatch": ["x", 0.74] },
       { "id": "blueprint", "name": "Drafting Table", "hue": "blue", "at": [-4.2, 6.2], "size": [6, 6], "lift": 1, "walls": "xy", "wallHeight": 1.9, "hatch": ["x", 0.72] },
-      { "id": "forge", "name": "Product Forge", "hue": "purple", "at": [5.8, 7.9], "size": [12, 8], "lift": 0.5, "walls": "xy", "wallHeight": 3, "hatch": ["x", 0.8] },
+      { "id": "forge", "name": "Product Forge", "captionAt": 0.65, "hue": "purple", "at": [5.8, 7.9], "size": [12, 8], "lift": 0.5, "walls": "xy", "wallHeight": 3, "hatch": ["x", 0.8] },
       { "id": "gate", "name": "Control Gate", "hue": "blue", "at": [14.3, 12.6], "size": [4, 3.5], "lift": 0.5, "walls": "", "hatch": ["floor", 0.5, 0.5] },
       { "id": "lens", "name": "Inspection Station", "captionAt": 0.84, "hue": "blue", "at": [10.2, 21], "size": [12, 12], "lift": 0.5, "walls": "xy", "wallHeight": 2.1, "hatch": ["x", 0.4] },
       { "id": "tower", "name": "Control Tower", "hue": "purple", "at": [12.6, 30.9], "size": [6, 5], "lift": 0.5, "walls": "", "hatch": ["floor", 0.84, 0.5] },
