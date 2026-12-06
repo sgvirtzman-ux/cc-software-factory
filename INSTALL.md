@@ -600,6 +600,8 @@ Then tell the user, in a few lines:
 - With `safe-sqlcmd`: which environments agents query without asking, that
   every other one prompts them first, and which config files still hold the
   `XXXXX` placeholder password they need to fill in.
+- To update the factory later, run `/factory update` in Claude Code from the
+  project root.
 
 ## Workspace install
 
@@ -694,6 +696,8 @@ job builds in one repo, so an issue that spans repos is cut down to its main
 repo, and the factory files a ticket for each other repo, each its own job.
 
 ## Updating an install
+
+`/factory update` runs this section, as does the README's paste-in prompt.
 
 The factory is already installed and the user wants the reference's latest
 version. Some installed files are copied unchanged, and some were tailored to

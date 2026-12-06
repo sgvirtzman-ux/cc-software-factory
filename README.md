@@ -38,7 +38,9 @@ need the `agent-browser` CLI to look at them.
 ### Updating
 
 To move an existing install to the latest version, open Claude Code where you
-installed it (the project, or the workspace folder) and paste:
+installed it (the project, or the workspace folder) and run `/factory update`.
+An install from before that command existed doesn't have it yet; update it
+once by pasting this instead:
 
 ```text
 Update the software factory in this project from the reference repository:
@@ -103,6 +105,7 @@ One Claude Code session orchestrates every job, `concurrency` at a time
 /factory              same as /factory run
 /factory run          drain the queue: every open `factory` issue, `concurrency` at a time; also resumes
 /factory run <n>      one issue now
+/factory update       update this install from the reference repository
 /factory <anything>   talk to the factory: ask about jobs, give feedback, file a feature
 ```
 
