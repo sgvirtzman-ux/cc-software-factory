@@ -1,4 +1,4 @@
-"""Opal Works (factory/world.html, factory/world/): the world page beside the board.
+"""Opal Works (factory/floor.html, factory/floor/): the floor page beside the board.
 
 Served by factory/bin/dashboard under its own title; no network, no ES
 modules, no markup built from job text; its tables agree with factory/bin/job,
@@ -35,15 +35,15 @@ from support import BASE_ENV, REPO, Checks
 
 check = Checks()
 FACTORY = REPO / "factory"
-WORLD = FACTORY / "world"
+WORLD = FACTORY / "floor"
 DASH = str(FACTORY / "bin" / "dashboard")
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 read = lambda p: p.read_text(encoding="utf-8")
 
-page = read(FACTORY / "world.html")
+page = read(FACTORY / "floor.html")
 board = read(FACTORY / "dashboard.html")
 scripts = re.findall(r'<script src="([^"]+)"></script>', page)
-sources = {"world.html": page, **{p.relative_to(FACTORY).as_posix(): read(p) for p in sorted(WORLD.rglob("*"))
+sources = {"floor.html": page, **{p.relative_to(FACTORY).as_posix(): read(p) for p in sorted(WORLD.rglob("*"))
                                   if p.is_file() and "LICENSE" not in p.name}}
 
 # ---- Served by the dashboard server, under its own title ---------------------
@@ -65,8 +65,8 @@ server = subprocess.Popen([DASH, "--port", str(port)], stdout=subprocess.PIPE, s
 try:
     server.stdout.readline()
     base = f"http://127.0.0.1:{port}/"
-    status, body = get(base + "world.html")
-    check("the dashboard server serves world.html", status == 200, status)
+    status, body = get(base + "floor.html")
+    check("the dashboard server serves floor.html", status == 200, status)
     check("its title is Opal Works", b"<title>Opal Works</title>" in body and b"<title>Opal</title>" not in body)
     status, body = get(base + "dashboard.html")
     check("the board keeps the title the server looks for", status == 200 and b"<title>Opal</title>" in body, status)
@@ -91,19 +91,19 @@ check("no http(s) URL outside comments", not found(r"(?i)https?://"), found(r"(?
 check("no protocol-relative URL", not found(r"""(?i)(src|href)\s*=\s*["']//|url\(\s*["']?//"""))
 check("everything the page links is inside factory/",
       all(not u.startswith(("/", "..")) and ":" not in u for u in re.findall(r'(?:src|href)="([^"]+)"', page)))
-check("the only reads are fetch() in main.js", found(r"\bfetch\(") == ["world/main.js"], found(r"\bfetch\("))
+check("the only reads are fetch() in main.js", found(r"\bfetch\(") == ["floor/main.js"], found(r"\bfetch\("))
 other = r"XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|serviceWorker|new Worker"
 check("no other way out to the network", not found(other), found(other))
 module = r"""(?m)type\s*=\s*["']module["']|^\s*(import|export)\b|\bimport\s*\("""
 check("no ES modules: classic scripts only", not found(module), found(module))
-check("scripts load from factory/world/, in the page", scripts and all(s.startswith("world/") and s.endswith(".js") for s in scripts), scripts)
+check("scripts load from factory/floor/, in the page", scripts and all(s.startswith("floor/") and s.endswith(".js") for s in scripts), scripts)
 check("styles are in the page, not a stylesheet the OS could mislabel", 'rel="stylesheet"' not in page and "<style>" in page)
 markup = r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|createContextualFragment"
 check("job text is never written as markup", not found(markup), found(markup))
 
 # ---- The tables agree with the factory and the board -------------------------
 
-m = re.search(r"/\* tables:begin \*/(.*)/\* tables:end \*/", sources["world/tables.js"], re.S)
+m = re.search(r"/\* tables:begin \*/(.*)/\* tables:end \*/", sources["floor/tables.js"], re.S)
 tables = json.loads(m.group(1))
 job_src = read(FACTORY / "bin" / "job")
 transitions = ast.literal_eval(re.search(r"(?ms)^TRANSITIONS = (\{.*?^\})", job_src).group(1))
@@ -148,13 +148,13 @@ check("the gem has a facet for each stage a job clears", tables["facets"] == ["i
 # The board's tokens, the spec's ramps of them, black and white, the board's repo colors, and skin.
 ramps = """#8cf6ff #00e5ff #0aa7bd #08616f #93bbfa #3b82f6 #2a5cb8 #1c3a74 #b79bfd #885cfc #6340b8 #3f2975
            #f59bc6 #ec4899 #b0336f #6e2045 #05070f #2a3350 #000000 #ffffff""".split()
-skin = re.findall(r"#[0-9a-f]{6}", re.search(r"const SKIN = \[([^\]]*)\]", sources["world/cast.js"]).group(1))
+skin = re.findall(r"#[0-9a-f]{6}", re.search(r"const SKIN = \[([^\]]*)\]", sources["floor/cast.js"]).group(1))
 allowed = set(re.findall(r"#[0-9a-f]{6}", re.search(r":root \{(.*?)\n  \}", board, re.S).group(1).lower())) | set(ramps) | set(colors) | set(skin)
-used = {c.lower() for name, text in stripped.items() if name.startswith("world/") for c in re.findall(r"#[0-9a-fA-F]{6}\b", text)}
+used = {c.lower() for name, text in stripped.items() if name.startswith("floor/") for c in re.findall(r"#[0-9a-fA-F]{6}\b", text)}
 check("every color in the world is a board token, a ramp of one, a repo color or a skin tone", used <= allowed, sorted(used - allowed))
 check("the skin tones are the only colors of their own, and only people wear them",
-      len(skin) == 5 and all(c not in t for c in skin for n, t in stripped.items() if n != "world/cast.js"), skin)
-other = [name for name, text in stripped.items() if name.startswith("world/") and name not in ("world/art.js", "world/data.js") and re.search(r"\b(rgba?|hsla?)\(", text)]
+      len(skin) == 5 and all(c not in t for c in skin for n, t in stripped.items() if n != "floor/cast.js"), skin)
+other = [name for name, text in stripped.items() if name.startswith("floor/") and name not in ("floor/art.js", "floor/data.js") and re.search(r"\b(rgba?|hsla?)\(", text)]
 check("every other color is mixed from those by the art kit", not other, other)
 
 # ---- The demo's scenarios: legal walks that cover every stage and every case ----
@@ -208,15 +208,15 @@ causes_named = {st["cause"] for sc in scenarios for st in sc["steps"] if st["sta
 check("every needs-human step in the demo names its cause, and the five are all there",
       all(st.get("cause") for sc in scenarios for st in sc["steps"] if st["stage"] == "needs-human") and causes_named == {c["kind"] for c in tables["alarm"]["causes"]} - {"unknown"}, causes_named)
 check("the debug panel can force a job to any stage, for any cause, cut the power and hold the clock",
-      all(x in sources["world/debug.js"] for x in ("demo.force(", "app.power(", "demo.pause(", "demo.step(", "T.alarm.causes", "T.stages")) and "OW.debug.create" in sources["world/main.js"])
+      all(x in sources["floor/debug.js"] for x in ("demo.force(", "app.power(", "demo.pause(", "demo.step(", "T.alarm.causes", "T.stages")) and "OW.debug.create" in sources["floor/main.js"])
 check("and add a demo job of any scenario, and raise or lower the demo's concurrency",
-      all(x in sources["world/debug.js"] for x in ("demo.add(", "demo.concurrency(", "T.demo.scenarios", "T.demo.maxConcurrency", "T.demo.maxExtras"))
+      all(x in sources["floor/debug.js"] for x in ("demo.add(", "demo.concurrency(", "T.demo.scenarios", "T.demo.maxConcurrency", "T.demo.maxExtras"))
       and 1 <= tables["demo"]["maxExtras"] <= 40 and demo_cfg["concurrency"] < tables["demo"]["maxConcurrency"] <= 12)
 check("the demo runs as a workspace of three repos", len(demo_cfg["repos"]) == 3)
 check("every scenario says what it shows, under a name of its own",
       all(sc.get("what") and sc.get("titles") for sc in scenarios) and len({sc["name"] for sc in scenarios}) == len(scenarios))
 check("demo jobs are plainly synthetic", all(t.startswith("Demo: ") for sc in scenarios for t in sc["titles"]))
-check("the demo is tagged on the page", 'id="demo-tag"' in page and "createSource" in sources["world/main.js"])
+check("the demo is tagged on the page", 'id="demo-tag"' in page and "createSource" in sources["floor/main.js"])
 check("nothing flashes more than three times a second", 0 < tables["timing"]["flashHz"] <= 3, tables["timing"]["flashHz"])
 
 # ---- The alarm: its timing, from the plain numbers (the page's alarm.js only reads these) ----
@@ -243,19 +243,19 @@ check("the island shifts toward magenta by a quarter, no more", al["ambientShift
 check("the shake is at most 8 px and gone in 0.4 s", 0 < al["shakePx"] <= 8 and 0 < al["shakeMs"] <= 400)
 check("a power outage leaves the lights at 15% and brings them back in about 1.5 s", pw["floor"] == 0.15 and 1000 <= pw["recoverMs"] <= 2000 and pw["riseMs"] < pw["recoverMs"])
 kinds = [c["kind"] for c in al["causes"]]
-data_kinds = set(re.findall(r"'([a-z-]+)': '", re.search(r"const CAUSES = \{(.*?)\n  \}", sources["world/data.js"], re.S).group(1))) | {"approver"}
+data_kinds = set(re.findall(r"'([a-z-]+)': '", re.search(r"const CAUSES = \{(.*?)\n  \}", sources["floor/data.js"], re.S).group(1))) | {"approver"}
 check("an accident for each cause the data layer can tell apart, and one for a cause it can't",
       set(kinds) == data_kinds | {"unknown"} and len(kinds) == len(set(kinds)), (kinds, sorted(data_kinds)))
 check("the five causes have five different accidents, signs and shapes; the unreadable one a sixth",
       all(len({c[k] for c in al["causes"]}) == 6 for k in ("accident", "icon", "sign")), al["causes"])
-accidents = set(re.findall(r"(?m)^    (\w+)\(pen, site", re.search(r"const ACCIDENTS = \{(.*?)\n  \}\n", sources["world/props.js"], re.S).group(1)))
-icons = set(re.findall(r"(?m)^    (\w+)\(g, s\)", sources["world/art.js"]))
+accidents = set(re.findall(r"(?m)^    (\w+)\(pen, site", re.search(r"const ACCIDENTS = \{(.*?)\n  \}\n", sources["floor/props.js"], re.S).group(1)))
+icons = set(re.findall(r"(?m)^    (\w+)\(g, s\)", sources["floor/art.js"]))
 check("each accident is drawn, and each cause's shape is an icon", {c["accident"] for c in al["causes"]} <= accidents and {c["icon"] for c in al["causes"]} <= icons,
       ({c["accident"] for c in al["causes"]} - accidents, {c["icon"] for c in al["causes"]} - icons))
-alarm_code = stripped["world/render.js"] + stripped["world/props.js"]
+alarm_code = stripped["floor/render.js"] + stripped["floor/props.js"]
 check("the hand-off pad has no siren lamp, and its beacon is never magenta",
-      "'handoff'" not in re.search(r"function sirenSpot\(.*?\n  \}", sources["world/scene.js"], re.S).group(0).replace("Hand-off", "")
-      and re.search(r"if \(F\.handoff\) \{.*?mix\(C\.amber, C\.cyan", stripped["world/render.js"], re.S) is not None)
+      "'handoff'" not in re.search(r"function sirenSpot\(.*?\n  \}", sources["floor/scene.js"], re.S).group(0).replace("Hand-off", "")
+      and re.search(r"if \(F\.handoff\) \{.*?mix\(C\.amber, C\.cyan", stripped["floor/render.js"], re.S) is not None)
 check("the siren is one cone and a wash, never a strobe: nothing fills the screen with magenta",
       not re.search(r"fillStyle = (alpha\()?C\.magenta[^\n]*\n\s*ctx\.fillRect\(0, 0, size\.w", alarm_code))
 
@@ -263,7 +263,7 @@ check("the siren is one cone and a wash, never a strobe: nothing fills the scree
 snd = tables["sound"]
 sounds = snd["sounds"]
 length = lambda voices: max(v.get("at", 0) + v["ms"] for v in voices)
-audio_src, main_src = stripped["world/audio.js"], stripped["world/main.js"]
+audio_src, main_src = stripped["floor/audio.js"], stripped["floor/main.js"]
 files = r"""(?i)\.(mp3|wav|ogg|m4a|aac|flac)\b|new Audio\(|<audio\b|decodeAudioData"""
 check("every sound is synthesized: no audio file anywhere", not found(files), found(files))
 check("the sounds the spec lists are all there: a stamp, the gate's chime, a merge chime, a jingle, the siren, a hum",
@@ -288,7 +288,7 @@ turns = sum(1 for a, b, c in zip(jingle, jingle[1:], jingle[2:]) if (b - a) * (c
 check("the jingle is six notes of its own: not a run up a scale or a chord", len(jingle) == 6 and len(set(jingle)) >= 5 and turns >= 3, (jingle, turns))
 check("a few sounds at a time, and never the same one twice in a moment", 1 <= snd["maxVoices"] <= 12 and snd["minGapMs"] >= 50)
 check("the only AudioContext is made in main.js, and audio.js makes it in unlock() alone",
-      found(r"new AudioContext\(") == ["world/main.js"] and len(re.findall(r"\bmake\(\)", audio_src)) == 1
+      found(r"new AudioContext\(") == ["floor/main.js"] and len(re.findall(r"\bmake\(\)", audio_src)) == 1
       and re.search(r"function unlock\(ready\) \{.*?\bmake\(\)", audio_src, re.S) is not None, found(r"new AudioContext\("))
 unlocks = re.findall(r"(?m)^(.*)audio\.unlock\(", main_src)
 check("unlock() is only ever called from a click or a key press: the first touch, or the Sound switch itself",
@@ -296,14 +296,14 @@ check("unlock() is only ever called from a click or a key press: the first touch
       and re.search(r"function setSound\(wanted\) \{.*?if \(wanted\) audio\.unlock\(", main_src, re.S) is not None
       and "addEventListener('pointerdown', firstTouch" in main_src and "addEventListener('keydown', firstTouch" in main_src
       and "onSound: setSound" in main_src, unlocks)
-check("sound starts off: on only by ?sound=1, the Menu or S", "sound: sound !== null ? sound : stored.get('sound') === 'on'" in stripped["world/prefs.js"])
-check("the renderer makes no sound itself: it says when one belongs", "audio" not in stripped["world/render.js"].lower() and "onSound" in stripped["world/render.js"])
+check("sound starts off: on only by ?sound=1, the Menu or S", "sound: sound !== null ? sound : stored.get('sound') === 'on'" in stripped["floor/prefs.js"])
+check("the renderer makes no sound itself: it says when one belongs", "audio" not in stripped["floor/render.js"].lower() and "onSound" in stripped["floor/render.js"])
 
 # ---- Settings, URL parameters and the kiosk ---------------------------------------------
-prefs_src = stripped["world/prefs.js"]
+prefs_src = stripped["floor/prefs.js"]
 check("the URL parameters the spec names are read", all(f"'{name}'" in prefs_src for name in ("camera", "sound", "quality", "kiosk"))
       and all(x in prefs_src for x in ("'overview', 'tour', 'follow'", "'auto', 'high', 'low'")))
-check("localStorage is only touched in prefs.js, inside try/catch", found(r"\blocalStorage\b") == ["world/main.js"] and "storage(() => window.localStorage)" in main_src
+check("localStorage is only touched in prefs.js, inside try/catch", found(r"\blocalStorage\b") == ["floor/main.js"] and "storage(() => window.localStorage)" in main_src
       and prefs_src.count("try {") >= 3 and "getItem" in prefs_src and "setItem" in prefs_src, found(r"\blocalStorage\b"))
 fetches = re.findall(r"\bfetch\(([^)]*)\)", main_src)
 check("the page only ever reads: every fetch is a plain GET, and config.json is never written", fetches and all(f == "url, { cache: 'no-store' }" for f in fetches), fetches)
@@ -319,28 +319,28 @@ free_t, tour_t = tables["free"], tables["tour"]
 number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
 check("the camera moved by hand has its numbers in the tables, beside the Tour camera's",
       all(number(free_t.get(k)) for k in ("maxZoom", "wheelRate", "keyZoom", "panPx", "dragPx", "doubleTapMs"))
-      and re.search(r'"tour": \{[^}]*\},\s*"free": \{', sources["world/tables.js"]) is not None, free_t)
+      and re.search(r'"tour": \{[^}]*\},\s*"free": \{', sources["floor/tables.js"]) is not None, free_t)
 check("it goes as close as the Tour camera, and no more than a quarter closer",
       1 < free_t["maxZoom"] <= 1.25 * tour_t["zoom"] and free_t["maxZoom"] >= tour_t["zoom"], free_t["maxZoom"])
 check("a press is a drag after a few pixels, a key step is a step, and a double tap is quick",
       2 <= free_t["dragPx"] <= 12 and 1 < free_t["keyZoom"] <= 1.5 and free_t["panPx"] >= 10 and 150 <= free_t["doubleTapMs"] <= 600, free_t)
-world_src = stripped["world/render.js"]
+world_src = stripped["floor/render.js"]
 check("the scenery is baked for the closest camera, the one moved by hand included, as far as memory allows",
       "const CLOSEST = Math.max(TOUR.zoom, FREE.maxZoom)" in world_src
       and "bakeScale = free || tour.mode !== 'overview' ? clamp(Math.sqrt(TOUR.maxBakePixels / Math.max(1, w * h * dpr * dpr)), 1, free ? CLOSEST : TOUR.zoom) : 1" in world_src)
 touch = lambda sel: re.search(r"(?m)^\s*" + re.escape(sel) + r" \{[^}]*touch-action: none;", page) is not None
-check("the island and the buttons over it take touches themselves: touch-action is none on #world, .product and .district",
-      touch("#world") and touch(".product, .district"))
-check("but not on a wall display, and the HUD's controls keep theirs", ".kiosk #world, .kiosk .product, .kiosk .district { touch-action: auto; }" in page and page.count("touch-action: none") == 2)
+check("the island and the buttons over it take touches themselves: touch-action is none on #floor, .product and .district",
+      touch("#floor") and touch(".product, .district"))
+check("but not on a wall display, and the HUD's controls keep theirs", ".kiosk #floor, .kiosk .product, .kiosk .district { touch-action: auto; }" in page and page.count("touch-action: none") == 2)
 check("a wall display has no camera to move by hand: no pointer, no wheel, no keys",
-      "if (free) byPointer()" in world_src and world_src.count("if (free) byHand(") == 2 and stripped["world/main.js"].count("free: !prefs.kiosk") == 2)
-camera_src = stripped["world/camera.js"]
+      "if (free) byPointer()" in world_src and world_src.count("if (free) byHand(") == 2 and stripped["floor/main.js"].count("free: !prefs.kiosk") == 2)
+camera_src = stripped["floor/camera.js"]
 check("camera.js is arithmetic alone: no DOM, no clock", not re.search(r"\b(document|window|performance|Date|localStorage)\b", camera_src), camera_src[:200])
-check("it is loaded before the renderer, which uses it", scripts.index("world/camera.js") < scripts.index("world/render.js")
+check("it is loaded before the renderer, which uses it", scripts.index("floor/camera.js") < scripts.index("floor/render.js")
       and all(f"CAM.{x}(" in world_src for x in ("clamp", "zoomAt", "pan", "focus", "dragged")))
 check("the view moved to by hand is not remembered: no storage key and no URL parameter for it",
-      not re.search(r"zoom|look|free|\bview\b", prefs_src) and "remember('camera', 'overview')" in stripped["world/main.js"]
-      and set(re.findall(r"remember\('(\w+)'", stripped["world/main.js"])) == {"camera", "sound"})
+      not re.search(r"zoom|look|free|\bview\b", prefs_src) and "remember('camera', 'overview')" in stripped["floor/main.js"]
+      and set(re.findall(r"remember\('(\w+)'", stripped["floor/main.js"])) == {"camera", "sound"})
 
 # ---- Accessibility: contrast, focus, keys, less motion, the live region ------------------
 root = dict(re.findall(r"--([\w-]+): (#[0-9a-fA-F]{6})", re.search(r":root \{(.*?)\n  \}", page, re.S).group(1)))
@@ -357,22 +357,22 @@ low = {f"{name} on {plate}": round(contrast(ink, plate), 2) for name, ink in ink
 check("HUD text is at least 4.5:1 on every plate", not low, low)
 check("the faint token is for hairlines and marks, never for words", contrast(root["faint"], root["charcoal"]) < 4.5 and not re.search(r"(?<![-\w])color: var\(--faint\)", page))
 check("every control shows a cyan focus ring", ":focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }" in page and "--active: var(--opal-cyan);" in page)
-unringed = [m for m in re.findall(r"([^{}]+)\{[^{}]*outline: none", stripped["world.html"]) if not re.fullmatch(r"\s*\.\w+ h2:focus\s*", m)]
+unringed = [m for m in re.findall(r"([^{}]+)\{[^{}]*outline: none", stripped["floor.html"]) if not re.fullmatch(r"\s*\.\w+ h2:focus\s*", m)]
 check("the ring is only ever taken off a heading that script moves focus to", not unringed, unringed)
 check("a district's name is a button that lists the jobs there, and a job on the rack says so",
-      '<div id="districts" class="products" role="group"' in page and "b.className = 'district'" in stripped["world/render.js"] and "onDistrict(d.id" in stripped["world/render.js"]
-      and "on the rack beside the bays" in stripped["world/render.js"] and "district: { id: d.id, name: d.name }" in stripped["world/main.js"]
-      and "v.district === trayOf.id" in stripped["world/hud.js"] and 'id="items-all"' in page)
+      '<div id="districts" class="products" role="group"' in page and "b.className = 'district'" in stripped["floor/render.js"] and "onDistrict(d.id" in stripped["floor/render.js"]
+      and "on the rack beside the bays" in stripped["floor/render.js"] and "district: { id: d.id, name: d.name }" in stripped["floor/main.js"]
+      and "v.district === trayOf.id" in stripped["floor/hud.js"] and 'id="items-all"' in page)
 check("the list of jobs waiting for a person folds away under its heading, which is a button and goes on counting them",
       '<button class="alerts-head" id="alerts-head" type="button" aria-expanded="true" aria-controls="alerts-list">' in page
-      and "$('alerts-list').hidden = away" in stripped["world/hud.js"] and "setAttribute('aria-expanded', String(!away))" in stripped["world/hud.js"]
-      and "onSetting('alerts', folded ? 'collapsed' : 'open')" in stripped["world/hud.js"] and "alerts: prefs.alerts" in stripped["world/main.js"])
+      and "$('alerts-list').hidden = away" in stripped["floor/hud.js"] and "setAttribute('aria-expanded', String(!away))" in stripped["floor/hud.js"]
+      and "onSetting('alerts', folded ? 'collapsed' : 'open')" in stripped["floor/hud.js"] and "alerts: prefs.alerts" in stripped["floor/main.js"])
 names = {d["id"]: d["name"] for d in tables["districts"]}
 check("the Drafting Table, the Product Forge, the Control Gate, the Inspection Station and the Scrap Heap go by those names, and no two districts share one",
       (names["blueprint"], names["forge"], names["gate"], names["lens"], names["scrap"]) == ("Drafting Table", "Product Forge", "Control Gate", "Inspection Station", "Scrap Heap") and len(set(names.values())) == len(names), names)
 check("the island is hidden from a screen reader; each job on it is a button with a name",
-      '<canvas id="world" aria-hidden="true">' in page and "b.type = 'button'" in stripped["world/render.js"] and "setAttribute('aria-label', text)" in stripped["world/render.js"])
-hud_src = stripped["world/hud.js"]
+      '<canvas id="floor" aria-hidden="true">' in page and "b.type = 'button'" in stripped["floor/render.js"] and "setAttribute('aria-label', text)" in stripped["floor/render.js"])
+hud_src = stripped["floor/hud.js"]
 check("the title plate counts the jobs on the factory floor, not on the island",
       "s'} on the factory floor`" in hud_src and "'No jobs on the factory floor'" in hud_src
       and "s'} on the island`" not in hud_src and "'No jobs on the island'" not in hud_src)
@@ -400,7 +400,7 @@ check("less motion follows the system's setting as it changes, and the Menu can 
       "matchMedia('(prefers-reduced-motion: reduce)')" in main_src and "addEventListener('change', applyMotion)" in main_src and 'id="set-motion"' in page)
 check("the Menu has the settings, a legend drawn with the island's own icons, and the keys",
       all(f'id="{x}"' in page for x in ("set-sound", "set-hum", "set-motion", "set-camera", "set-quality", "menu-legend")) and "OW.art.icon(g, what.icon" in hud_src)
-legend = re.search(r"function legendRows\(\) \{(.*?)\n  \}\n", sources["world/hud.js"], re.S).group(1)
+legend = re.search(r"function legendRows\(\) \{(.*?)\n  \}\n", sources["floor/hud.js"], re.S).group(1)
 check("the legend names every verdict's shape and every cause's sign", all(f"icon: '{x}'" in legend for x in ("check", "wrench", "x", "dot", "patch", "star", "key"))
       and all(f"'{c['kind']}'" in legend or c["kind"] == "unknown" for c in al["causes"]) and "cause.unknown" in legend)
 
@@ -415,34 +415,34 @@ mono = lambda key: all(a[key] >= b[key] for a, b in zip(levels, levels[1:]))
 check("and never gives anything back on the way down", mono("particles") and mono("glow") and mono("scale") and len({lv["name"] for lv in levels}) == len(levels))
 check("it aims for 60 frames a second and never waits below 30", ql["targetFps"] == 60 and ql["floorFps"] == 30 and 0.5 < ql["downShare"] < ql["upShare"] <= 1)
 check("?quality=low is a level that is never slower: less to draw, on the same canvas", 0 < ql["low"] < len(levels) and levels[ql["low"]]["scale"] == 1 and not levels[ql["low"]]["glow"])
-render_src = stripped["world/render.js"]
+render_src = stripped["floor/render.js"]
 check("the device pixel ratio is capped at 2", "Math.min(window.devicePixelRatio || 1, 2)" in render_src)
 check("particles, effects and crew are capped pools", all(x in render_src for x in ("TM.maxParticles * q.particles", "effects.length > TM.maxEffects", "T.crew.max"))
       and 0 < tables["timing"]["maxParticles"] <= 500 and 0 < tables["timing"]["maxEffects"] <= 100 and 0 < tables["crew"]["max"] <= 100)
 check("the ticker and the announcer hold a few lines, not a history", 1 <= hud_t["tickerLines"] <= 5 and 1 <= hud_t["announceMax"] <= 12)
 check("no frames are drawn while the tab is hidden, and sound stops", "if (!raf && !document.hidden) raf = requestAnimationFrame(frame)" in render_src and "audio.pause(document.hidden)" in main_src)
-debug_src = sources["world/debug.js"]
+debug_src = sources["floor/debug.js"]
 check("the debug panel plays any event and any sound, pins the quality, and shows the frame rate, the pools and the state",
-      all(x in debug_src for x in ("app.play(", "app.audio.play(", "app.audio.siren(", "OW.quality.MODES", "i.fps", "i.frameMs", "i.pools", "world state", "JSON.stringify")))
+      all(x in debug_src for x in ("app.play(", "app.audio.play(", "app.audio.siren(", "OW.quality.MODES", "i.fps", "i.frameMs", "i.pools", "floor state", "JSON.stringify")))
 
 # ---- The files, and the docs that tell of them ----------------------------------------------
 on_disk = {p.relative_to(FACTORY).as_posix() for p in WORLD.glob("*.js")}
-check("every script in factory/world/ is loaded by the page", set(scripts) == on_disk, set(scripts) ^ on_disk)
+check("every script in factory/floor/ is loaded by the page", set(scripts) == on_disk, set(scripts) ^ on_disk)
 install = read(REPO / "INSTALL.md")
-unlisted = [f for f in ["world.html", *sorted(on_disk)] if f"factory/{f}\n" not in install]
-check("INSTALL.md lists every file of the world page", not unlisted, unlisted)
+unlisted = [f for f in ["floor.html", *sorted(on_disk)] if f"factory/{f}\n" not in install]
+check("INSTALL.md lists every file of the floor page", not unlisted, unlisted)
 readme = read(REPO / "README.md")
 check("README.md tells of the demo, the kiosk, sound, quality and the camera", all(x in readme for x in ("?demo=1", "?kiosk=1", "?sound=1", "?quality=", "?camera=")))
-shots = re.findall(r"\]\((docs/assets/world/[^)]+)\)", readme)
-check("its reference screenshots are in docs/assets/world/", len(shots) >= 4 and all((REPO / s).is_file() for s in shots), shots)
-check("DESIGN.md says what the world page is and isn't", "Opal Works" in read(REPO / "DESIGN.md"))
-check("tests/README.md has the screenshot procedure", "freeze=" in read(REPO / "tests" / "README.md") and "docs/assets/world" in read(REPO / "tests" / "README.md"))
+shots = re.findall(r"\]\((docs/assets/floor/[^)]+)\)", readme)
+check("its reference screenshots are in docs/assets/floor/", len(shots) >= 4 and all((REPO / s).is_file() for s in shots), shots)
+check("DESIGN.md says what the floor page is and isn't", "Opal Works" in read(REPO / "DESIGN.md"))
+check("tests/README.md has the screenshot procedure", "freeze=" in read(REPO / "tests" / "README.md") and "docs/assets/floor" in read(REPO / "tests" / "README.md"))
 
-# ---- The board and the world link to each other ------------------------------
+# ---- The board and the floor page link to each other -------------------------
 
-check("the board links to the world", 'href="world.html"' in board)
-check("the world links to the board", 'href="dashboard.html"' in page)
-check("Open in board uses dashboard.html#job=<id>", "dashboard.html#job=${encodeURIComponent(" in sources["world/hud.js"])
+check("the board links to the floor page", 'href="floor.html"' in board)
+check("the floor page links to the board", 'href="dashboard.html"' in page)
+check("Open in board uses dashboard.html#job=<id>", "dashboard.html#job=${encodeURIComponent(" in sources["floor/hud.js"])
 check("the board opens a job's drawer from #job=<id>", "#job=" in board and "hashchange" in board)
 
 # ---- The page's logic, on its own (needs node) -------------------------------

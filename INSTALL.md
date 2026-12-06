@@ -126,27 +126,27 @@ factory/lib/workspace.py
 factory/lib/shell.py
 factory/lib/deliverables.py
 factory/dashboard.html
-factory/world.html
-factory/world/tables.js
-factory/world/data.js
-factory/world/state.js
-factory/world/motion.js
-factory/world/alarm.js
-factory/world/quality.js
-factory/world/prefs.js
-factory/world/news.js
-factory/world/audio.js
-factory/world/demo.js
-factory/world/art.js
-factory/world/goods.js
-factory/world/cast.js
-factory/world/scene.js
-factory/world/props.js
-factory/world/camera.js
-factory/world/render.js
-factory/world/hud.js
-factory/world/debug.js
-factory/world/main.js
+factory/floor.html
+factory/floor/tables.js
+factory/floor/data.js
+factory/floor/state.js
+factory/floor/motion.js
+factory/floor/alarm.js
+factory/floor/quality.js
+factory/floor/prefs.js
+factory/floor/news.js
+factory/floor/audio.js
+factory/floor/demo.js
+factory/floor/art.js
+factory/floor/goods.js
+factory/floor/cast.js
+factory/floor/scene.js
+factory/floor/props.js
+factory/floor/camera.js
+factory/floor/render.js
+factory/floor/hud.js
+factory/floor/debug.js
+factory/floor/main.js
 factory/assets/favicon.ico
 factory/assets/opal-mark.svg
 factory/assets/opal-wordmark.svg
@@ -698,10 +698,13 @@ be clean. Stay on the current branch, and never touch `factory/jobs/` or
 **1. Replace** the files step 1 copies unchanged with the reference's
 current version: `.claude/skills/factory/SKILL.md`, everything in
 `factory/bin/` and `factory/lib/`, `factory/dashboard.html`,
-`factory/world.html`, `factory/world/` and `factory/assets/`. Add any file in
+`factory/floor.html`, `factory/floor/` and `factory/assets/`. Add any file in
 step 1's list that's missing here, and delete any file in `factory/bin/`,
-`factory/lib/`, `factory/world/` or `factory/assets/` that isn't in the list
-anymore. Run step 1's `chmod +x` line again.
+`factory/lib/`, `factory/floor/` or `factory/assets/` that isn't in the list
+anymore. An install from before the page was renamed still has the old
+`factory/world.html` and `factory/world/`: once `factory/floor.html` and
+`factory/floor/` are copied in, delete both, so the install isn't left with
+the page under two names. Run step 1's `chmod +x` line again.
 
 **2. Merge** the files step 2 tailors. Show the user each merge.
 

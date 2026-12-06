@@ -139,11 +139,11 @@ factory/
   lib/shell.py                which bash runs the checks (Git Bash on Windows, never WSL)
   lib/deliverables.py         files a job hands over instead of code: SQL scripts, data
   dashboard.html              Opal, the board
-  world.html                  Opal Works, the same jobs as an island to watch (read-only)
-  world/                      its scripts: data, world state, the alarm, sound, settings, the art and the cast, the demo
+  floor.html                  Opal Works, the same jobs as an island to watch (read-only)
+  floor/                      its scripts: data, world state, the alarm, sound, settings, the art and the cast, the demo
   assets/                     Opal's mark and wordmark (SVG), favicon and bundled Inter font
 tools/safe-sqlcmd/            read-only SQL Server query helper that never prints credentials
-docs/assets/                  Opal logo lockups for this README (light and dark themes); world/ has Opal Works screenshots
+docs/assets/                  Opal logo lockups for this README (light and dark themes); floor/ has Opal Works screenshots
 examples/jobs/                finished jobs from a real run
 tests/                        end-to-end suites against fake Jira, gh and git hosts (python3 tests/run_all.py)
 INSTALL.md                    instructions for the installing agent
@@ -293,7 +293,7 @@ your network; `dashboard_port` in `config.json` changes the port. Opened
 straight from disk, the page can't read the jobs and says so. Each job is a card with its issue
 and PR, a row of gate and review chips per round, its risk, cost and
 time. Click a card to read every file the job wrote; each one opens with a
-short summary of what happened in that step. The board's **World** link opens
+short summary of what happened in that step. The board's **Factory Floor** link opens
 [Opal Works](#opal-works), the same jobs as an island to watch.
 
 Finished jobs don't pile up in Done forever. `done_compact_days` in
@@ -313,11 +313,11 @@ you're billed.
 
 ### Opal Works
 
-![Opal Works: the island, with a job in every district](docs/assets/world/overview.jpg)
+![Opal Works: the island, with a job in every district](docs/assets/floor/overview.jpg)
 
-The board's **World** link opens Opal Works, a second, read-only view of the
+The board's **Factory Floor** link opens Opal Works, a second, read-only view of the
 same jobs, made to be watched; normally
-<http://127.0.0.1:8000/world.html>. It is an island with a district
+<http://127.0.0.1:8000/floor.html>. It is an island with a district
 per stage, where each job is a product on the line and each agent is a robot
 who comes on shift when its stage starts. A code job is a crystal cut into a
 gem, with a facet lit for every stage it clears; a files job is a canister.
@@ -397,20 +397,20 @@ The URL can set how the page opens, and wins over what was chosen last time
 | `?camera=overview\|tour\|follow` | The camera to start with. |
 | `?sound=1` | Sound on (still silent until the first click or key). |
 | `?quality=auto\|high\|low` | `auto`, the default, draws everything and gives up particles, then glow, then resolution when frames come slowly, and takes them back when it can. `high` always draws everything; `low` never draws glow and keeps particles few. |
-| `?debug=1` | A panel that can force a demo job to any stage or cause, add a demo job of any scenario, raise or lower the demo's concurrency (how many bays the island keeps), play any event or sound, cut the power, hold the demo's clock, and show the frame rate, the quality level and the world's state. |
+| `?debug=1` | A panel that can force a demo job to any stage or cause, add a demo job of any scenario, raise or lower the demo's concurrency (how many bays the island keeps), play any event or sound, cut the power, hold the demo's clock, and show the frame rate, the quality level and the floor's state. |
 
-For a wall TV: `world.html?kiosk=1`, or `world.html?kiosk=1&sound=1` if the
+For a wall TV: `floor.html?kiosk=1`, or `floor.html?kiosk=1&sound=1` if the
 room wants to hear the siren. Click the page once after it loads: that takes
 it fullscreen and, with sound on, is what lets the browser play it.
 
-More views: [the Menu and its legend](docs/assets/world/menu.jpg),
-[a live escalation, siren on](docs/assets/world/siren.jpg),
-[a job's panel with the Follow camera](docs/assets/world/follow.jpg),
-[a files job on the Hand-off Pad](docs/assets/world/handoff.jpg),
-[a stage the page doesn't know](docs/assets/world/unknown-stage.jpg),
-[the power out](docs/assets/world/outage.jpg),
-[the Items list](docs/assets/world/items.jpg) and
-[kiosk mode](docs/assets/world/kiosk.jpg).
+More views: [the Menu and its legend](docs/assets/floor/menu.jpg),
+[a live escalation, siren on](docs/assets/floor/siren.jpg),
+[a job's panel with the Follow camera](docs/assets/floor/follow.jpg),
+[a files job on the Hand-off Pad](docs/assets/floor/handoff.jpg),
+[a stage the page doesn't know](docs/assets/floor/unknown-stage.jpg),
+[the power out](docs/assets/floor/outage.jpg),
+[the Items list](docs/assets/floor/items.jpg) and
+[kiosk mode](docs/assets/floor/kiosk.jpg).
 
 ## The example jobs
 

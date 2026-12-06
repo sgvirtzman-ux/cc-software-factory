@@ -54,7 +54,7 @@
     const concurrency = el('span', { text: '' })
     const numbers = el('div', { 'aria-live': 'off' })
     const state = el('pre')
-    const details = el('details', {}, el('summary', { text: 'world state' }), state)
+    const details = el('details', {}, el('summary', { text: 'floor state' }), state)
     const button = (text, onclick, extra) => el('button', { type: 'button', text, onclick, disabled: extra && extra.disabled, 'aria-pressed': extra && extra.pressed, 'aria-label': extra && extra.label })
 
     // Move the chosen job, by rewriting the demo's files for it; the next poll sees it like any other change.

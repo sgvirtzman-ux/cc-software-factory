@@ -40,7 +40,7 @@
   function serverSource() {
     const failed = (url, status) => Object.assign(new Error(`${url}: HTTP ${status}`), { status })
     const fromDisk = () => new Error('Opened as a file, so Opal Works can\'t read jobs/. Run factory/bin/dashboard '
-      + '(/factory run starts it) and open world.html at the address it prints, or add ?demo=1 for the demo')
+      + '(/factory run starts it) and open floor.html at the address it prints, or add ?demo=1 for the demo')
     return {
       async text(url) {
         if (location.protocol === 'file:') throw fromDisk()
@@ -145,7 +145,7 @@
     onSetting: set,
   })
   const view = OW.render.create({
-    canvas: document.getElementById('world'),
+    canvas: document.getElementById('floor'),
     layer: document.getElementById('products'),
     places: document.getElementById('districts'),
     still: Boolean(demo && demo.frozen),

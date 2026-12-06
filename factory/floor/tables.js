@@ -1,6 +1,6 @@
 /* Opal Works: the plain tables every layer reads.
 
-   The block between the two markers is strict JSON, so tests/test_world.py can
+   The block between the two markers is strict JSON, so tests/test_floor.py can
    parse it and hold it against factory/bin/job, factory/config.json and the
    board (factory/dashboard.html). Keep it JSON: double quotes, no comments, no
    trailing commas.
