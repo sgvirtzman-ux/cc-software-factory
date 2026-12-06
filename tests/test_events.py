@@ -92,7 +92,7 @@ def ready(fac, jid, n):
     (fac.dir(jid) / "build.md").write_text(f"STATUS: READY\n\n## Summary\n- adds f{n}.txt\n")
 
 
-g, gstate = github("events", 3, {str(n): f"Events job {n}" for n in range(1, 11)})
+g, gstate = github("events", 3, {str(n): f"Events job {n}" for n in range(1, 12)})
 h, _ = github("events-one-round", 1, {"1": "Gate fails on the last round", "2": "Changes on the last round"})
 for fac in (g, h):
     # FAIL_GATE makes the checks fail; MOVE_BRANCH makes them commit in the worktree once, as a merge gate runs.
@@ -314,6 +314,22 @@ _, e = logged(h, j, "advance", j, "needs-human")
 check("8. CHANGES on the last round (max_rounds 1) → its verdict line, then cause rounds-exhausted",
       moves(e) == [("verdict", None, None), ("stage", "review", "needs-human")] and e[0]["verdict"] == "CHANGES"
       and e[1].get("cause") == "rounds-exhausted", e)
+
+j = to_build(g, "11", "medium")  # reviewers: code, and silent-failures (advisory)
+ready(g, j, 11)
+g.job("advance", j, "gate")
+gate(g, j)
+g.job("advance", j, "review")
+(g.dir(j) / "round-1" / "review-code.md").write_text("I looked and it seems fine.\n")
+_, e = logged(g, j, "advance", j, "needs-human", "--reviewer-failed")
+check("8. a review with no verdict line and one missing, then advance needs-human --reviewer-failed → the invalid "
+      "verdict line, then cause reviewer-failed",
+      moves(e) == [("verdict", None, None), ("stage", "review", "needs-human")] and e[0]["reviewer"] == "code"
+      and e[0]["verdict"] == "invalid" and e[1].get("cause") == "reviewer-failed", e)
+r, e = logged(g, j, "feedback", j, stdin="Try the reviews again.\n")
+check("9. job feedback after a reviewer-failed escalation: needs-human → build in the next round",
+      moves(e) == [("stage", "needs-human", "build")] and e[0]["feedback"] == "feedback-1.md" and e[0]["round"] == 2
+      and g.state(j)["round"] == 2 and "cause" not in e[0], (e, r.stdout, r.stderr))
 
 # ================= files jobs: delivered by hand, feedback from the ticket ==================
 print("--- files jobs: delivered by hand, feedback --from-issue from handoff")
