@@ -54,6 +54,8 @@ Usage:
   job header <job>               the line every agent prompt for the job starts with
   job model <agent>              the model config.json agent_models sets for intake, spec-writer,
                                  builder or approver; prints nothing when it sets none
+  job effort <agent>             the effort level (low, medium, high, xhigh, max) config.json
+                                 agent_models sets for the same four; prints nothing when it sets none
   job comment <job>              post your words (stdin) on the job's issue as the operator
   job new-issue <title>          file a `factory` issue with the body on stdin; prints its id
   job check-tracker              check the tracker's and the code host's settings
@@ -1833,6 +1835,50 @@ def cmd_header(job):
 
 
 AGENT_MODELS = ("intake", "spec-writer", "builder", "approver")
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+def agent_model_entry(key, value):
+    """One agent_models entry as {"model": ..., "effort": ...}, with only the keys it sets; dies on a bad one."""
+    if isinstance(value, str) and value.strip():
+        return {"model": value.strip()}
+    if not isinstance(value, dict):
+        die(f"config.json agent_models: {key} must be a model name or an object with model and effort, "
+            f"not {json.dumps(value)}")
+    if not value:
+        die(f"config.json agent_models: {key} must set model, effort or both, not {{}}")
+    for k in value:
+        if k not in ("model", "effort"):
+            die(f"config.json agent_models: {key} has unknown key {json.dumps(k)}; only model and effort are allowed")
+    entry = {}
+    if "model" in value:
+        if not isinstance(value["model"], str) or not value["model"].strip():
+            die(f"config.json agent_models: {key} model must be a model name, not {json.dumps(value['model'])}")
+        entry["model"] = value["model"].strip()
+    if "effort" in value:
+        if not isinstance(value["effort"], str) or value["effort"] not in EFFORTS:
+            die(f"config.json agent_models: {key} effort must be one of {', '.join(EFFORTS)}, "
+                f"not {json.dumps(value['effort'])}")
+        entry["effort"] = value["effort"]
+    return entry
+
+
+def agent_setting(agent):
+    """What config.json agent_models sets for one of the four pipeline agents: {"model"?, "effort"?}.
+
+    Checks the whole section on every call, and warns about keys that aren't one of the four."""
+    if "agent_models" not in CONFIG:
+        return {}
+    models = CONFIG["agent_models"]
+    if not isinstance(models, dict):
+        die(f"config.json agent_models must be an object, not {json.dumps(models)}")
+    entries = {key: agent_model_entry(key, value) for key, value in models.items()}
+    for key in models:
+        if key not in AGENT_MODELS:
+            print(f"job: warning: config.json agent_models: {key} is ignored; only intake, spec-writer, builder "
+                  "and approver are set there (reviewers' models come from review_routing and surface_reviewers)",
+                  file=sys.stderr)
+    return entries.get(agent, {})
 
 
 def cmd_model(agent):
@@ -1840,21 +1886,19 @@ def cmd_model(agent):
     if agent not in AGENT_MODELS:
         die(f"model: {agent} isn't intake, spec-writer, builder or approver; reviewers' models come from "
             "job.json agents.reviewers (review_routing and surface_reviewers)")
-    if "agent_models" not in CONFIG:
-        return
-    models = CONFIG["agent_models"]
-    if not isinstance(models, dict):
-        die(f"config.json agent_models must be an object, not {json.dumps(models)}")
-    for key, value in models.items():
-        if not isinstance(value, str) or not value.strip():
-            die(f"config.json agent_models: {key} must be a model name, not {json.dumps(value)}")
-    for key in models:
-        if key not in AGENT_MODELS:
-            print(f"job: warning: config.json agent_models: {key} is ignored; only intake, spec-writer, builder "
-                  "and approver are set there (reviewers' models come from review_routing and surface_reviewers)",
-                  file=sys.stderr)
-    if agent in models:
-        print(models[agent].strip())
+    model = agent_setting(agent).get("model")
+    if model:
+        print(model)
+
+
+def cmd_effort(agent):
+    """The effort config.json agent_models sets for one of the four pipeline agents, or nothing."""
+    if agent not in AGENT_MODELS:
+        die(f"effort: {agent} isn't intake, spec-writer, builder or approver; reviewers' effort comes from "
+            "job.json agents.effort (review_routing and surface_reviewers)")
+    effort = agent_setting(agent).get("effort")
+    if effort:
+        print(effort)
 
 
 def cmd_comment(job, text):
@@ -1951,6 +1995,8 @@ def main(argv):
             cmd_header(resolve(args[0]))
         elif cmd == "model" and len(args) == 1:
             cmd_model(args[0])
+        elif cmd == "effort" and len(args) == 1:
+            cmd_effort(args[0])
         elif cmd == "comment" and len(args) == 1:
             cmd_comment(resolve(args[0]), sys.stdin.read())
         elif cmd == "new-issue" and len(args) == 1:

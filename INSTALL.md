@@ -53,6 +53,8 @@ Stop and tell the user if any of these fail:
 - With GitHub PRs or GitHub Issues: `gh auth status` shows a user who can push
   to the repo and manage its labels. In git mode with Jira, `gh` isn't needed.
 - `claude --version` is 2.1.257 or later (the intake agent runs on Fable).
+  If `config.json` sets an `effort` for any agent, it must be 2.1.329 or
+  later: older versions can ignore the effort a named agent is spawned with.
 - Python 3.10 or later is on PATH as `python3`, `python` or `py` (Windows
   usually has only the last two). The scripts use only the standard library
   and find whichever works themselves, so don't add a `python3` alias or shim.
@@ -364,6 +366,17 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
   `"agent_models": { "intake": "fable", "builder": "opus", "spec-writer": "opus" }`.
   Add it only when the user asks for a different model for one of these
   agents.
+- **Effort** (optional; set nowhere by default): an entry in `agent_models`,
+  `review_routing` or `surface_reviewers` can be an object instead of a model
+  name, `{"model": ..., "effort": ...}`, to set the reasoning effort the agent
+  runs at as well. `effort` is one of `low`, `medium`, `high`, `xhigh` and
+  `max`; leaving it out keeps Claude Code's default for the model. In
+  `agent_models`, `model` is optional (`{"effort": "high"}` keeps the
+  frontmatter model); in `review_routing` and `surface_reviewers` it is
+  required. Both forms can be mixed, and a bad entry is an error. For example:
+  `"agent_models": { "builder": { "model": "opus", "effort": "xhigh" }, "intake": { "effort": "high" } }`
+  and `"high": { "code": { "model": "opus", "effort": "high" }, "silent-failures": "sonnet" }`
+  in `review_routing`. Set it only when the user asks for an effort level.
 
 **Jira credentials** (Jira only). The factory talks to Jira's REST API as the
 account that owns an Atlassian API token. Every comment and label change shows
@@ -540,7 +553,8 @@ the team.
    have no `model`: `review_routing` and `surface_reviewers` in `factory/config.json`
    set theirs. A project changes the other four agents' models with
    `agent_models` in `factory/config.json`, not by editing their frontmatter.
-   Claude Code ignores unknown keys without a warning, so a typo silently
+   Effort is set in `factory/config.json` too, never with an `effort:`
+   frontmatter key. Claude Code ignores unknown keys without a warning, so a typo silently
    changes behaviour.
 4. `python3 -m json.tool factory/config.json` succeeds.
 5. `git check-ignore factory/jobs/x .worktrees/x` prints both paths, and
@@ -729,7 +743,9 @@ the page under two names. Run step 1's `chmod +x` line again.
   `review_routing`, `surface_reviewers`, `concurrency` and `max_rounds`, when the
   local value differs from the reference's, show both side by side and ask
   which to keep: the reference's defaults may have moved, or the user may
-  have chosen theirs.
+  have chosen theirs. Keep object-form entries (`{"model": ..., "effort":
+  ...}`) as they are, and when comparing `review_routing` or
+  `surface_reviewers` with the reference, compare both model and effort.
 - **`factory/checks.sh`** (or `factory/checks/<repo>.sh` in a workspace):
   leave it alone.
 - **`AGENTS.md`** (or `CLAUDE.md`): check it against step 2's **`AGENTS.md`**

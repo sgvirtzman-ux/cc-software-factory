@@ -44,7 +44,7 @@ reviewers (routed) → parallel, WAIT FOR ALL; CHANGES → builder → gate → 
 approver (opus*)   → APPROVE: sync origin/main, gate, then gh pr merge (github)
                               or push and hand the branch to the team (git)
                      ESCALATE: PR ready, decision as PR comment, label factory:needs-human
-* frontmatter default; config.json agent_models overrides it
+* frontmatter default; config.json agent_models overrides it (and can set effort)
 ```
 
 `stage` in `job.json` is one of `intake`, `needs-info`, `spec`, `build`,
@@ -253,6 +253,17 @@ names another; an agent it doesn't list keeps its frontmatter model. The
 orchestrator asks `factory/bin/job model <agent>` before each spawn. A
 reviewer key in `agent_models` is ignored with a warning: reviewers' models
 come from `review_routing` and `surface_reviewers`.
+
+The same entries set effort. An entry can be `{"model": ..., "effort": ...}`
+instead of a model name, with `effort` one of `low`, `medium`, `high`, `xhigh`
+and `max`; in `agent_models` the `model` can be left out to keep the
+frontmatter model. The orchestrator asks `factory/bin/job effort <agent>`
+before each spawn of the four pipeline agents. For reviewers, `route` records
+the effort of each reviewer whose entry sets one in `job.json` `agents.effort`,
+beside the models in `agents.reviewers`, and a surface entry replaces the risk
+entry for the same reviewer whole. No effort means Claude Code's default.
+Effort is passed only on a fresh spawn: a builder resumed with `SendMessage`
+keeps the effort it was spawned with until the next spawn.
 
 A low-risk change with no UI runs one Sonnet reviewer. Routing is visible in
 one file and changes without touching a prompt: the reviewers' frontmatter

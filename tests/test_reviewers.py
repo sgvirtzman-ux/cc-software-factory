@@ -6,7 +6,9 @@ on trial. job: advisory CHANGES never send a job back or hold it from approval,
 but the round still waits for them. The agent files, the dashboard and the
 floor page match config.json. job model: config.json `agent_models` sets the
 model for intake, spec-writer, builder and approver, ignores reviewer keys with
-a warning and refuses bad values."""
+a warning and refuses bad values. job effort: an `{"model", "effort"}` entry
+there sets the effort too; route records reviewers' effort from the same object
+form in `agents.effort`, and refuses a bad entry in either routing table."""
 import json, os, re, sys
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -16,10 +18,10 @@ from pipeline import Factory
 check = Checks()
 
 def gh_cfg(cfg):
-    cfg["tracker"] = {"type": "github"}; cfg["codehost"] = {"type": "github"}; cfg["concurrency"] = 10
+    cfg["tracker"] = {"type": "github"}; cfg["codehost"] = {"type": "github"}; cfg["concurrency"] = 20
 ghdir = workdir("fake-gh-reviewers"); gstate = ghdir / "gh_state.json"; glog = ghdir / "gh_log.jsonl"
 gstate.write_text(json.dumps({"issues": {str(n): {"title": f"Issue {n}", "body": "b", "author": "alice", "labels": ["factory"],
-    "state": "OPEN", "comments": []} for n in range(31, 40)}}))
+    "state": "OPEN", "comments": []} for n in range(31, 46)}}))
 glog.write_text("")
 f = Factory("reviewers", gh_cfg, {"PATH": f"{FAKE_BIN}{os.pathsep}{os.environ['PATH']}", "FAKE_GH_STATE": str(gstate),
                                    "FAKE_GH_LOG": str(glog)})
@@ -211,6 +213,107 @@ cfg_path.write_text(saved_cfg)
 r = f.job("model", "reviewer-code", ok=False)
 check("job model refuses a reviewer and names the four agents",
       r.returncode != 0 and all(a in r.stderr for a in PIPELINE) and "review_routing" in r.stderr, r.stderr)
+
+# ---- Agent effort ----------------------------------------------------------
+LEVELS = "low, medium, high, xhigh, max"
+
+rs = {a: f.job("effort", a, ok=False) for a in PIPELINE}
+check("no agent_models: job effort prints nothing and exits 0 for each of the four agents",
+      all(r.returncode == 0 and r.stdout == "" and r.stderr == "" for r in rs.values()),
+      {a: (r.returncode, r.stdout, r.stderr) for a, r in rs.items()})
+
+set_agent_models({"builder": {"model": "opus", "effort": "xhigh"}, "intake": {"effort": "high"}})
+ms = {a: f.job("model", a, ok=False) for a in PIPELINE}
+es = {a: f.job("effort", a, ok=False) for a in PIPELINE}
+check("an object entry gives job model its model and job effort its effort",
+      ms["builder"].stdout == "opus\n" and es["builder"].stdout == "xhigh\n", (ms["builder"].stdout, es["builder"].stdout))
+check("an object entry with only effort keeps the frontmatter model and sets the effort",
+      ms["intake"].stdout == "" and es["intake"].stdout == "high\n", (ms["intake"].stdout, es["intake"].stdout))
+check("job effort for an agent agent_models doesn't list prints nothing",
+      es["approver"].stdout == "" and es["spec-writer"].stdout == "", (es["approver"].stdout, es["spec-writer"].stdout))
+check("job model and job effort exit 0 with object entries, without warnings",
+      all(r.returncode == 0 and r.stderr == "" for r in [*ms.values(), *es.values()]),
+      {a: (ms[a].returncode, ms[a].stderr, es[a].returncode, es[a].stderr) for a in PIPELINE})
+
+set_agent_models({"builder": "opus", "intake": {"model": "fable"}})
+es = {a: f.job("effort", a, ok=False) for a in PIPELINE}
+check("a plain string entry, an object without effort and an unlisted agent set no effort",
+      all(r.returncode == 0 and r.stdout == "" for r in es.values()) and f.job("model", "intake").stdout == "fable\n",
+      {a: (r.returncode, r.stdout, r.stderr) for a, r in es.items()})
+
+for name, models in (('"effort": "extreme"', {"builder": {"model": "opus", "effort": "extreme"}}),
+                     ('"effort": 5', {"builder": {"effort": 5}}),
+                     ('an unknown key', {"builder": {"model": "opus", "speed": "fast"}}),
+                     ('{}', {"builder": {}})):
+    set_agent_models(models)
+    for cmd in ("model", "effort"):
+        r = f.job(cmd, "builder", ok=False)
+        check(f"agent_models builder with {name} is an error from job {cmd}",
+              r.returncode != 0 and r.stdout == "" and "agent_models" in r.stderr and "builder" in r.stderr
+              and len(r.stderr.splitlines()) == 1 and ("effort" not in name or LEVELS in r.stderr)
+              and ("unknown" not in name or "speed" in r.stderr), (r.returncode, r.stdout, r.stderr))
+
+set_agent_models({"reviewer-code": {"model": "opus", "effort": "high"}})
+r = f.job("effort", "builder", ok=False)
+check("a reviewer key in agent_models is ignored with a warning by job effort too",
+      r.returncode == 0 and r.stdout == "" and "job: warning:" in r.stderr and "reviewer-code is ignored" in r.stderr,
+      (r.returncode, r.stdout, r.stderr))
+cfg_path.write_text(saved_cfg)
+
+r = f.job("effort", "reviewer-code", ok=False)
+check("job effort refuses a reviewer, names the four agents and points at agents.effort",
+      r.returncode != 0 and r.stdout == "" and all(a in r.stderr for a in PIPELINE) and "agents.effort" in r.stderr,
+      r.stderr)
+
+
+def set_routing(routing=None, surfaces=None):
+    cfg = json.loads(saved_cfg); cfg["advisory_reviewers"] = ["silent-failures", "db"]
+    cfg["review_routing"].update(routing or {}); cfg["surface_reviewers"].update(surfaces or {})
+    cfg_path.write_text(json.dumps(cfg, indent=2))
+
+
+set_routing({"medium": {"code": {"model": "opus", "effort": "high"}, "silent-failures": "sonnet"}})
+j9, out = accept("39", "medium", "none")
+a = f.state(j9)["agents"]
+check("route records models as strings and the effort of the reviewers whose entry sets one",
+      a["reviewers"] == {"code": "opus", "silent-failures": "sonnet"} and a["effort"] == {"code": "high"}, a)
+check("route prints the effort after the model, before (advisory)",
+      "code opus (high effort)," in out and "silent-failures sonnet (advisory)" in out and out.count("effort") == 1, out)
+
+set_routing({"low": {"code": {"model": "sonnet"}}})
+j10, out = accept("40", "low", "none")
+check("object entries without effort record no effort key at all",
+      f.state(j10)["agents"] == {"reviewers": {"code": "sonnet"}} and "effort" not in out, (f.state(j10)["agents"], out))
+
+set_routing({"high": {"code": {"model": "opus", "effort": "high"}, "silent-failures": "sonnet"}},
+            {"security": {"security": "opus", "code": "sonnet"}})
+j11, _ = accept("41", "high", "security")
+a = f.state(j11)["agents"]
+check("a surface entry without effort replaces a risk entry with one, leaving the reviewer no effort",
+      a["reviewers"]["code"] == "sonnet" and "code" not in a.get("effort", {}) and "effort" not in a, a)
+
+set_routing({"high": {"code": {"model": "opus", "effort": "high"}, "silent-failures": "sonnet"}},
+            {"security": {"security": {"model": "opus", "effort": "max"}, "code": {"model": "sonnet", "effort": "low"}}})
+j12, out = accept("42", "high", "security")
+a = f.state(j12)["agents"]
+check("a surface entry with effort sets it, replacing the risk entry's",
+      a["reviewers"] == {"code": "sonnet", "silent-failures": "sonnet", "security": "opus"}
+      and a["effort"] == {"code": "low", "security": "max"} and "security opus (max effort)" in out, (a, out))
+
+for issue, routing, surfaces, section, key in (("43", {"low": {"code": {"model": "sonnet", "effort": "extreme"}}}, None,
+                                                "review_routing", "low.code"),
+                                               ("44", None, {"db": {"db": {"effort": "high"}}}, "surface_reviewers", "db.db")):
+    set_routing(routing, surfaces)
+    jid = f.job("create", issue).stdout.strip()
+    (f.dir(jid) / "intake.md").write_text("DECISION: ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: no\nDELIVERABLE: code\n\n"
+                                          "## Summary\n- ok\n\n## Scope\nDo it.\n")
+    r = f.bin("route", jid, ok=False)
+    check(f"a bad {section} entry makes route fail with one line naming {key}, and records nothing",
+          r.returncode != 0 and r.stderr.startswith("route:") and len(r.stderr.splitlines()) == 1
+          and section in r.stderr and key in r.stderr and "Traceback" not in r.stderr
+          and ("effort" not in str(routing) or LEVELS in r.stderr) and not f.state(jid)["agents"],
+          (r.returncode, r.stderr, f.state(jid)["agents"]))
+cfg_path.write_text(saved_cfg)
 
 no_model = [a for a in PIPELINE if "\nmodel:" not in (agents / f"{a}.md").read_text().split("---")[1]]
 check("the four agents' frontmatter names a default model", not no_model, no_model)
