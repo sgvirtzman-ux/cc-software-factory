@@ -37,7 +37,10 @@ Usage:
                                  job is tracked on from then on (and files the other repos' parts
                                  as sub-tasks of the same issue)
   job merge <job>                APPROVE → sync with the base branch, gate, then merge the PR
-                                 (github) or push the branch and hand it to the team (git);
+                                 (github) or push the branch and hand it to the team (git).
+                                 When GitHub queues the PR instead of merging it at once, the
+                                 job stays in merging, waiting for GitHub to merge it: a later
+                                 `job queue` or `job merge` finishes it, or escalates it;
                                  a job with deliverable files puts them on the ticket and hands off
   job merged <job>               mark a handed-off job merged by hand (a squash merge git can't see)
   job delivered <job>            mark a handed-off files job done by hand (its files have run)
@@ -291,9 +294,16 @@ def jobs_for(issue_id):
     return [j for j in all_jobs() if j["issue"] == issue_id]
 
 
+def submitted(job):
+    """True while the job's PR is with GitHub to merge: `job merge` submitted it for this round's pushed head."""
+    m = job.get("merge_submitted") or {}
+    return (job["stage"] == "merging" and bool(job.get("pushed_head"))
+            and m.get("round") == job["round"] and m.get("head") == job["pushed_head"])
+
+
 def running(jobs):
-    """Jobs holding a concurrency slot: every job not finished or waiting."""
-    return [j for j in jobs if j["stage"] not in TERMINAL | WAITING]
+    """Jobs holding a concurrency slot: every job not finished or waiting, on a person or on GitHub's merge."""
+    return [j for j in jobs if j["stage"] not in TERMINAL | WAITING and not submitted(j)]
 
 
 def require_slot(job_id):
@@ -622,6 +632,31 @@ def off_gated_commit(job):
             f"commit {gated}, and HEAD is now {head}.")
 
 
+def settle_submitted(job):
+    """See what GitHub did with a submitted PR, and move the job to match. Returns the job's stage
+    now and, for needs-human, why: `merging` means GitHub is still set to merge it, so the job,
+    its branch and its worktree stay as they are."""
+    status, sent, pr = host(job).merge_status(job), job["merge_submitted"]["head"], f"PR #{job['pr']}"
+    if status["state"] == "MERGED":
+        save(advance(sync(job), "merged"))
+        return "merged", None
+    if status["state"] == "CLOSED":
+        why = (f"{pr} was closed without merging, so its change isn't on {base(job)}. The branch was kept. To retry, "
+               "reopen the PR and send the job back with feedback for a fresh round, or reject the job.")
+    elif status["head"] != sent:
+        why = (f"{pr}'s head moved while it waited to merge, so the approval doesn't cover it: the factory "
+               f"submitted commit {sent}, and the PR's head is now {status['head']}. "
+               "Send the job back with feedback for a fresh round: a new gate, reviews and approval.")
+    elif not status["set_to_merge"]:
+        why = (f"{pr} was removed from the merge queue (or its merge was cancelled) without merging. Queue it "
+               "again on GitHub, and the factory finishes the job when it merges, or send the job back with feedback.")
+    else:
+        return "merging", None
+    escalate(job, why)
+    save(advance(sync(job), "needs-human"))
+    return "needs-human", why
+
+
 def reviewed_at(job):
     """The handoff's line on which commit was reviewed, and what was pushed when the sync added to it."""
     gated, pushed = gated_commit(job), job.get("pushed_head")
@@ -946,8 +981,8 @@ def advance(job, stage, force=False):
         # The merge stands either way; a tracker hiccup is only a warning.
         tracker_step(job, "the issue wasn't updated after the merge", lambda j: tracker().on_merged(j, how))
         queue_waiting_splits(job, "merged")
-        if h.kind == "git":
-            run(["git", "push", "origin", "--delete", job["branch"]], cwd=repo_of(job).path, check=False)
+        # GitHub may already have deleted the branch on merge.
+        run(["git", "push", "origin", "--delete", job["branch"]], cwd=repo_of(job).path, check=False)
 
     elif stage == "delivered":  # handoff → delivered: the team ran the files and closed the ticket
         require(deliverables.kind(job) == "files",
@@ -1418,6 +1453,10 @@ def cmd_queue():
     for j in jobs.values():
         if j["stage"] not in TERMINAL and deliverables.has_code(j) and host(j) and host(j).is_merged(j):
             save(advance(sync(j), "merged"))
+    # A PR submitted to GitHub that hasn't merged: still set to merge, or closed, moved or out of the queue.
+    for j in jobs.values():
+        if submitted(j):
+            settle_submitted(j)
     # The sub-tasks jobs are tracked on carry the queue label too; they're not new work.
     tracked = {j["ticket"] for j in everything if j.get("ticket") and j["ticket"] != j["issue"]}
     issues = [i for i in tracker().list_queue(LABELS["queue"]) if i["id"] not in tracked]
@@ -1479,6 +1518,9 @@ def cmd_queue():
                                f"rejected; to retry, reopen the ticket or delete factory/jobs/{j['id']}"))
         elif j["stage"] in {"merged", "delivered"}:
             other_rows.append(("skip", n, j["id"], j["stage"], j["stage"]))
+        elif submitted(j):
+            other_rows.append(("wait", n, j["id"], j["stage"],
+                               f"PR #{j['pr']} is submitted; waiting for GitHub to merge it"))
         else:
             running_rows.append(("resume", n, j["id"], j["stage"], f"round {j['round']}"
                                  + (f" in {j['repo']}" if ws().multi and j.get("repo") else "")))
@@ -1509,6 +1551,15 @@ def cmd_merge(job):
         save(advance(sync(job), "merged"))
         print(f"{job['id']}: merged")
         return
+
+    def settle():
+        stage, why = settle_submitted(job)
+        print(f"{job['id']}: " + (f"merged PR #{job['pr']}" if stage == "merged" else
+                                  f"needs-human: {why.splitlines()[0]}" if stage == "needs-human" else
+                                  f"merging: PR #{job['pr']} is submitted; waiting for GitHub to merge it"))
+
+    if submitted(job):  # already with GitHub: look at the PR, and never sync, gate, push or submit again
+        return settle()
 
     def fail(why):
         escalate(job, why)
@@ -1580,10 +1631,11 @@ def cmd_merge(job):
         host(job).merge(job)
     except (Refused, codehosts.HostError) as e:
         return fail(f"The merge failed:\n\n```\n{e}\n```")
-    # GitHub may already have deleted the branch on merge.
-    run(["git", "push", "origin", "--delete", job["branch"]], cwd=repo_of(job).path, check=False)
-    save(advance(sync(job), "merged"))
-    print(f"{job['id']}: merged PR #{job['pr']}")
+    # GitHub has the PR now, and merges it at once or from its merge queue. On record before anything
+    # else: a run that stops here must not submit it again.
+    job["merge_submitted"] = {"round": job["round"], "head": job["pushed_head"], "at": now()}
+    save(job)
+    settle()
 
 
 def cmd_mark_merged(job):

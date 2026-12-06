@@ -207,6 +207,8 @@ pushes and syncing with `main` are plain git in both modes.
 
 - **GitHub** (`"type": "github"`): the factory opens a draft PR for each job,
   marks it ready, and merges it with `gh pr merge` when the approver approves.
+  When the base branch has a merge queue, the job waits in `merging` and keeps
+  its branch until GitHub merges the PR, and a later run finishes it.
 - **Plain git** (`"type": "git"`): no hosting API at all, so it works on Azure
   DevOps, GitLab, Bitbucket or anything else. When the approver approves, the
   factory syncs the branch with `main`, runs the checks again, pushes it, and

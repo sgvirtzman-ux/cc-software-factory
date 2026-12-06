@@ -5,7 +5,9 @@ every mode. What differs is the end of a job:
 
 - `github`: the factory opens a draft PR per job, marks it ready, comments on
   it when it escalates, and merges it with `gh pr merge` when the approver
-  approves, only while the PR's head is the commit the factory pushed.
+  approves, only while the PR's head is the commit the factory pushed. The
+  branch stays until GitHub reports the PR merged: with a merge queue that
+  comes later, and deleting the branch first would close the queued PR.
 - `git`: no pull request API at all, so it works with any host (Azure DevOps,
   GitLab, Bitbucket, GitHub, a bare repo). On approval the factory pushes the
   branch, synced with the base and gated again, and hands it to the team, who
@@ -91,6 +93,20 @@ class GitHub:
             raise HostError(f"PR #{job['pr']} has no pushed head on record, so the merge can't be held to the reviewed commit")
         self._ready(job)
         self._gh("pr", "merge", str(job["pr"]), f"--{self.merge_method}", "--match-head-commit", head)
+
+    def merge_status(self, job):
+        """Where a submitted PR stands: its state (OPEN, CLOSED or MERGED), its head commit, and
+        whether GitHub is still set to merge it (it's in the merge queue, or auto-merge is on)."""
+        query = ("query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { "
+                 "pullRequest(number: $number) { state headRefOid isInMergeQueue autoMergeRequest { enabledAt } } } }")
+        out = self._gh("api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-F", f"number={job['pr']}",
+                       "-f", f"query={query}")
+        try:
+            pr = json.loads(out)["data"]["repository"]["pullRequest"]
+            return {"state": pr["state"], "head": pr["headRefOid"],
+                    "set_to_merge": bool(pr["isInMergeQueue"] or pr["autoMergeRequest"])}
+        except (ValueError, KeyError, TypeError):
+            raise HostError(f"GitHub's answer about PR #{job['pr']} can't be read: {out.strip()[:300]}")
 
     def discard(self, job):
         if job.get("pr"):

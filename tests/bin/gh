@@ -60,6 +60,13 @@ if args[:2] == ["pr", "view"]:
     fields = flag("--json").split(",")
     out = {"state": pr["state"], "isDraft": pr["draft"]}
     print(json.dumps({k: out[k] for k in fields})); sys.exit(0)
+if args[:2] == ["api", "graphql"]:
+    # The factory's one query: repository.pullRequest{state headRefOid isInMergeQueue autoMergeRequest}.
+    pr = PRS[next(a.split("=", 1)[1] for a in args if a.startswith("number="))]
+    out = subprocess.run(["git", "ls-remote", "origin", f"refs/heads/{pr['head']}"], capture_output=True, text=True, encoding="utf-8", check=True).stdout.split()
+    if out: pr["head_oid"] = out[0]; save()  # a branch that's gone keeps the last head seen
+    print(json.dumps({"data": {"repository": {"pullRequest": {"state": pr["state"], "headRefOid": pr.get("head_oid"),
+                      "isInMergeQueue": bool(pr.get("queued")), "autoMergeRequest": None}}}})); sys.exit(0)
 if args[:2] == ["pr", "ready"]:
     PRS[args[2]]["draft"] = False; save(); sys.exit(0)
 if args[:2] == ["pr", "comment"]:
@@ -77,7 +84,13 @@ if args[:2] == ["pr", "merge"]:
         git("push", "-q", "origin", git("commit-tree", f"{head()}^{{tree}}", "-p", head(), "-m", "someone else's commit") + ":" + ref)
     if flag("--match-head-commit") and flag("--match-head-commit") != head():
         print("GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)", file=sys.stderr); sys.exit(1)
-    pr["state"] = "MERGED"; pr["method"] = args[3]; save(); sys.exit(0)
+    pr["method"] = args[3]; pr["head_oid"] = head()
+    # Test only: state key "merge_queue" (a list of PR numbers) puts those PRs in a merge queue instead of
+    # merging them: the PR stays OPEN with "queued": true. A test then plays GitHub by editing the state:
+    # "state" to MERGED or CLOSED, or "queued" to false; it moves the head by pushing to the branch.
+    if int(args[2]) in S.get("merge_queue", []): pr["queued"] = True
+    else: pr["state"] = "MERGED"
+    save(); sys.exit(0)
 if args[:2] == ["pr", "close"]:
     PRS[args[2]]["state"] = "CLOSED"; save(); sys.exit(0)
 if args[:2] == ["repo", "view"]:
