@@ -46,8 +46,8 @@ class Factory:
     def dir(self, jid): return self.repo / "factory/jobs" / jid
     def state(self, jid): return json.loads((self.dir(jid) / "job.json").read_text())
 
-    def to_handoff_ready(self, issue, title, filename):
-        """create → intake ACCEPT → spec → build (commit + push) → gate → review PASS → approve."""
+    def to_review(self, issue, title, filename, second=None):
+        """create → intake ACCEPT → spec → build (commit + push; `second` adds another commit) → gate → review PASS."""
         jid = self.job("create", issue).stdout.strip()
         d = self.dir(jid)
         (d / "intake.md").write_text("DECISION: ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: no\n\n## Summary\n- ok\n\n## Scope\nDo it.\n")
@@ -56,6 +56,8 @@ class Factory:
         (d / "spec.md").write_text(f"# {title}\n\n> Issue: x\n")
         self.job("advance", jid, "build")
         self.commit_and_push(jid, filename, "first\n")
+        if second:
+            self.commit_and_push(jid, second, "second\n")
         (d / "build.md").write_text(f"STATUS: READY\n\n# Build: {title}\n\n## Summary\n- adds {filename}\n\n## Log\n")
         self.job("advance", jid, "gate")
         g = self.bin("gate", jid, ok=False)
@@ -63,8 +65,13 @@ class Factory:
         self.job("advance", jid, "review")
         self.pass_reviews(jid)
         self.job("sync", jid)
+        return jid
+
+    def to_handoff_ready(self, issue, title, filename, second=None):
+        """to_review → approve, with an APPROVE decision."""
+        jid = self.to_review(issue, title, filename, second)
         self.job("advance", jid, "approve")
-        (d / "decision.md").write_text("APPROVE\n\n## Summary\n- meets the spec\n\n## Why\nGood.\n")
+        (self.dir(jid) / "decision.md").write_text("APPROVE\n\n## Summary\n- meets the spec\n\n## Why\nGood.\n")
         return jid
 
     def pass_reviews(self, jid):
@@ -113,6 +120,25 @@ class Factory:
         (wt / filename).write_text(content)
         self.git("add", filename, cwd=wt); self.git("commit", "-qm", f"add {filename}", cwd=wt)
         self.git("push", "-q", "-u", "origin", self.state(jid)["branch"], cwd=wt)
+
+    def commit(self, jid, filename):
+        """A commit in the job's worktree that isn't pushed. Returns its SHA."""
+        wt = Path(self.state(jid)["worktree"])
+        (wt / filename).write_text("stray\n")
+        self.git("add", filename, cwd=wt); self.git("commit", "-qm", f"add {filename}", cwd=wt)
+        return self.head(jid)
+
+    def head(self, jid):
+        return self.git("rev-parse", "HEAD", cwd=self.state(jid)["worktree"]).strip()
+
+    def gated(self, jid):
+        """COMMIT from the current round's checks.md."""
+        text = (self.dir(jid) / f"round-{self.state(jid)['round']}" / "checks.md").read_text()
+        return next(l.split(": ", 1)[1] for l in text.splitlines() if l.startswith("COMMIT: "))
+
+    def origin_head(self, branch):
+        out = self.git("ls-remote", str(self.origin), f"refs/heads/{branch}", cwd=self.work)
+        return out.split()[0] if out.strip() else None
 
     def team_commit_on_main(self, filename):
         self.git("pull", "-q", "origin", "main", cwd=self.team)

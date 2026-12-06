@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import json, os, sys
+import json, os, subprocess, sys
 state_path, log_path = os.environ["FAKE_GH_STATE"], os.environ["FAKE_GH_LOG"]
 S = json.load(open(state_path, encoding="utf-8"))
 args = sys.argv[1:]
@@ -67,6 +67,16 @@ if args[:2] == ["pr", "comment"]:
 if args[:2] == ["pr", "merge"]:
     pr = PRS[args[2]]
     if pr["draft"]: print("draft PR can't merge", file=sys.stderr); sys.exit(1)
+    def git(*a): return subprocess.run(["git", *a], capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
+    ref = f"refs/heads/{pr['head']}"
+    head = lambda: git("ls-remote", "origin", ref).split()[0]
+    # Test only: state key "push_before_merge" (a PR number) makes someone else push a commit to that PR's
+    # branch right now, once: after the factory's push and before GitHub compares heads.
+    if S.get("push_before_merge") == args[2]:
+        del S["push_before_merge"]; save()
+        git("push", "-q", "origin", git("commit-tree", f"{head()}^{{tree}}", "-p", head(), "-m", "someone else's commit") + ":" + ref)
+    if flag("--match-head-commit") and flag("--match-head-commit") != head():
+        print("GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)", file=sys.stderr); sys.exit(1)
     pr["state"] = "MERGED"; pr["method"] = args[3]; save(); sys.exit(0)
 if args[:2] == ["pr", "close"]:
     PRS[args[2]]["state"] = "CLOSED"; save(); sys.exit(0)

@@ -290,6 +290,10 @@ the factory merges with `gh pr merge`; in git mode your team merges through
 its own PR. Either way branch protection, required checks and the PR history
 all apply, and your main checkout is never touched. Before merging, the branch is synced with `main` and
 gated again, because another job may have merged since it was tested.
+Review, approval and the merge are bound to the commit the round's gate
+checked: a branch that has moved since goes to `needs-human` instead. The
+base sync is the only commit the factory adds after it, and on GitHub the
+merge goes through only while the PR's head is the commit the factory pushed.
 
 **You approve by merging.** The approver approves what it would merge itself
 and escalates the rest with a specific question; the issue is labeled
@@ -343,6 +347,13 @@ network, so it installs by copying files like everything else.
 - Agents push only their job's own branch. On GitHub only `factory/bin/job
   merge` merges, through `gh pr merge`; in git mode the factory never merges.
   The factory never deploys.
+- What ships is what was reviewed. Approval and `job merge` require the
+  branch to be at the commit the round's gate checked, plus at most the
+  factory's own merge of the base, which is gated again. Any other commit,
+  or a round with no gated commit on record, sends the job to `needs-human`
+  with nothing pushed or merged. On GitHub the merge names the pushed commit
+  (`--match-head-commit`), so a PR whose head moved after the push doesn't
+  merge; in git mode the hand-off comment gives the reviewed commit.
 - No agent writes to a live database (one that real or shared data lives
   in), and none reads one without a human's approval
   of the exact queries, except read-only queries in the environments the

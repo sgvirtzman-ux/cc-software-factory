@@ -5,7 +5,7 @@ every mode. What differs is the end of a job:
 
 - `github`: the factory opens a draft PR per job, marks it ready, comments on
   it when it escalates, and merges it with `gh pr merge` when the approver
-  approves.
+  approves, only while the PR's head is the commit the factory pushed.
 - `git`: no pull request API at all, so it works with any host (Azure DevOps,
   GitLab, Bitbucket, GitHub, a bare repo). On approval the factory pushes the
   branch, synced with the base and gated again, and hands it to the team, who
@@ -85,8 +85,12 @@ class GitHub:
         return True
 
     def merge(self, job):
+        """Merge the PR, but only while its head is the commit the factory pushed."""
+        head = job.get("pushed_head")
+        if not head:
+            raise HostError(f"PR #{job['pr']} has no pushed head on record, so the merge can't be held to the reviewed commit")
         self._ready(job)
-        self._gh("pr", "merge", str(job["pr"]), f"--{self.merge_method}")
+        self._gh("pr", "merge", str(job["pr"]), f"--{self.merge_method}", "--match-head-commit", head)
 
     def discard(self, job):
         if job.get("pr"):

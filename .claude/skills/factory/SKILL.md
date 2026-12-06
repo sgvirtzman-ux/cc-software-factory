@@ -192,7 +192,10 @@ CHANGES never send a job back or hold it from approval. Below, `<advisory>` is
 
 - every non-advisory review PASS: `factory/bin/job advance <id> approve`, then
   spawn `approver` with `<header> PR: #<pr>. Final round: <N>. <advisory>`
-  (`PR: none.` when the job has no PR)
+  (`PR: none.` when the job has no PR). If it refuses because the branch
+  changed after the gate, or the round has no gated commit, run
+  `factory/bin/job advance <id> needs-human` instead: the reviews don't cover
+  what's on the branch now.
 - any non-advisory CHANGES: `factory/bin/job advance <id> build` (or
   `needs-human` when it refuses because this was the last round), then resume
   the builder:
@@ -200,8 +203,12 @@ CHANGES never send a job back or hold it from approval. Below, `<advisory>` is
 
 **approve.** When the approver returns, read `decision.md`'s first line:
 
-- `APPROVE`: `factory/bin/job merge <id>`. It syncs the branch with the base,
-  runs the gate again, and pushes. On GitHub it then merges the PR, ending in
+- `APPROVE`: `factory/bin/job merge <id>`. It first checks that `HEAD` is the
+  commit round N's gate checked (`COMMIT` in `round-<N>/checks.md`). If it
+  isn't, nothing is synced, pushed or merged, and the job goes to
+  `needs-human`. Then it syncs the branch with the base,
+  runs the gate again, and pushes. On GitHub it then merges the PR, and only
+  while the PR's head is the commit it pushed, ending in
   `merged`. In git mode it ends in `handoff` instead: the issue gets a comment
   that the branch is ready for a pull request, and the job waits, without a
   slot, until the team merges it. Tickets the job split off that were

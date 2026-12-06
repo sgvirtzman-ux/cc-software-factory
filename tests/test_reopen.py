@@ -193,8 +193,7 @@ check("third job: linked to the second, branch numbered", f.state(r.stdout.strip
 
 # Handed off, squash-merged by the team (git can't see it), moved to QA by hand, reopened.
 ticket("PROJ-42", "Squash and reopen")
-j42 = f.to_handoff_ready("PROJ-42", "Squash and reopen", "squash.txt")
-f.commit_and_push(j42, "squash2.txt", "second\n")  # two commits squashed into one: git can't trace it
+j42 = f.to_handoff_ready("PROJ-42", "Squash and reopen", "squash.txt", second="squash2.txt")  # two commits squashed into one: git can't trace it
 f.job("merge", j42)
 f.team_merge(f.state(j42)["branch"], "squash")
 fj.move("PROJ-42", "QA Ready")
