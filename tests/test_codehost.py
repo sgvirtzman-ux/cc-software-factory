@@ -1,7 +1,7 @@
 """Code hosts, end to end. Git mode with Jira: a local bare repo is the host and a
 teammate's clone merges (no-ff, rebase, squash). GitHub mode with a fake `gh`:
 the factory opens, escalates and merges the PR."""
-import json, os, sys
+import json, os, signal, subprocess, sys, time
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from support import FAKE_BIN, LIB, Checks, minimal_path, workdir
@@ -11,6 +11,7 @@ sys.path.insert(0, str(LIB))
 from tracker import adf_to_text as adf_text
 
 check = Checks()
+header_commit = lambda path: next(l.split(": ", 1)[1] for l in path.read_text().splitlines() if l.startswith("COMMIT: "))
 
 # ================= git mode + Jira ==================
 print("--- git mode + Jira")
@@ -45,6 +46,10 @@ c = json.dumps(I["PROJ-11"]["comments"][-1]["body"])
 check("handoff: Jira comment has heading, branch, create-PR link, title, QA Ready note",
       "ready for a pull request" in c and s["branch"] in c and f"sourceRef=factory%2F{j11}" in c
       and "PROJ-11: Add a greeting" in c and "moves this ticket to QA Ready" in c, c[:600])
+check("handoff: comment names the gated commit and the pushed head (the sync merge), which is what origin has",
+      f.gated(j11) in c and s["pushed_head"] in c and s["pushed_head"] != f.gated(j11)
+      and "which adds only the factory" in c and s["pushed_head"] == f.origin_head(s["branch"]),
+      (f.gated(j11), s["pushed_head"], f.origin_head(s["branch"]), c))
 check("handoff: label added, ticket still In Progress",
       "factory:ready-for-pr" in I["PROJ-11"]["labels"] and I["PROJ-11"]["status"] == "In Progress", I["PROJ-11"])
 r = f.job("queue")
@@ -63,8 +68,7 @@ check("merged: Jira moved to QA Ready, label off, comment says merged into main"
       (I["PROJ-11"]["status"], I["PROJ-11"]["labels"], adf_text(I["PROJ-11"]["comments"][-1]["body"])))
 check("merged: worktree removed, remote branch deleted", not Path(s["worktree"]).exists() and not f.remote_has(s["branch"]))
 
-j12 = f.to_handoff_ready("PROJ-12", "Rebase me", "rebased.txt")
-f.commit_and_push(j12, "rebased2.txt", "second\n")  # a second commit, pushed before approval
+j12 = f.to_handoff_ready("PROJ-12", "Rebase me", "rebased.txt", second="rebased2.txt")  # two commits, both gated and reviewed
 f.job("merge", j12)
 f.team_commit_on_main("team2.txt")
 f.team_merge(f.state(j12)["branch"], "rebase")
@@ -72,8 +76,7 @@ f.job("queue")
 check("rebase merge detected by patch: job merged, QA Ready",
       f.state(j12)["stage"] == "merged" and I["PROJ-12"]["status"] == "QA Ready", (f.state(j12)["stage"], I["PROJ-12"]["status"]))
 
-j13 = f.to_handoff_ready("PROJ-13", "Squash me", "squashed.txt")
-f.commit_and_push(j13, "squashed2.txt", "second\n")
+j13 = f.to_handoff_ready("PROJ-13", "Squash me", "squashed.txt", second="squashed2.txt")
 f.job("merge", j13)
 f.team_merge(f.state(j13)["branch"], "squash")
 f.job("queue")
@@ -148,6 +151,105 @@ f.job("advance", j19, "rejected")
 check("rejected at intake: a branch with the job's name is left alone",
       f.state(j19)["stage"] == "rejected" and f.git("branch", "--list", f.state(j19)["branch"]).strip(),
       f.git("branch", "--list", f.state(j19)["branch"]))
+# ---- Review, approval and the merge are bound to the commit the round's gate checked.
+def ticket(n, title):
+    I[f"PROJ-{n}"] = {"summary": title, "labels": ["factory"], "status": "Sprint Ready", "description": desc, "comments": []}
+    return f"PROJ-{n}"
+def drop_commit_line(fac, jid):
+    p = fac.dir(jid) / "round-1" / "checks.md"
+    p.write_text("".join(l for l in p.read_text().splitlines(True) if not l.startswith("COMMIT:")))
+decision = lambda fac, jid: (fac.dir(jid) / "decision.md").read_text()
+merge_checks = lambda fac, jid: fac.dir(jid) / "round-1" / "merge-checks.md"
+
+# A commit made after approval: nothing is synced, pushed or handed over.
+j31 = f.to_handoff_ready(ticket(31, "Late commit"), "Late commit", "late.txt")
+gated, stray = f.gated(j31), f.commit(j31, "late2.txt")
+f.team_commit_on_main("team4.txt")  # a sync would make a merge commit
+r = f.job("merge", j31)
+s, why = f.state(j31), decision(f, j31)
+check("commit after approval: merge ends in needs-human, decision.md names both commits",
+      s["stage"] == "needs-human" and gated in why and stray in why and gated != stray, (s["stage"], why, r.stdout, r.stderr))
+check("commit after approval: no sync merge, origin still at the gated commit, no merge gate, no handoff comment",
+      f.head(j31) == stray and f.origin_head(s["branch"]) == gated and not merge_checks(f, j31).exists()
+      and not any("ready for a pull request" in adf_text(c["body"]) for c in I["PROJ-31"]["comments"]),
+      (f.head(j31), f.origin_head(s["branch"]), merge_checks(f, j31).exists()))
+
+# checks.md without its COMMIT line: no evidence of what was reviewed, so no merge and no approval.
+j32 = f.to_handoff_ready(ticket(32, "No evidence"), "No evidence", "evidence.txt")
+drop_commit_line(f, j32)
+head = f.head(j32)
+f.team_commit_on_main("team5.txt")
+f.job("merge", j32)
+s, why = f.state(j32), decision(f, j32)
+check("missing COMMIT: merge ends in needs-human, decision.md says there's no gated commit",
+      s["stage"] == "needs-human" and "has no gated commit" in why and "none recorded" in why, (s["stage"], why))
+check("missing COMMIT: nothing synced or pushed",
+      f.head(j32) == head and f.origin_head(s["branch"]) == head and not merge_checks(f, j32).exists(),
+      (head, f.head(j32), f.origin_head(s["branch"])))
+j33 = f.to_review(ticket(33, "No evidence in review"), "No evidence in review", "evidence2.txt")
+drop_commit_line(f, j33)
+r = f.job("advance", j33, "approve", ok=False)
+check("missing COMMIT in review: approve refuses and points at needs-human", r.returncode != 0 and f.state(j33)["stage"] == "review"
+      and "has no gated commit" in r.stderr and f"advance {j33} needs-human" in r.stderr, r.stderr)
+f.job("advance", j33, "needs-human")
+check("missing COMMIT in review: needs-human takes it, with every review PASS",
+      f.state(j33)["stage"] == "needs-human" and "has no gated commit" in decision(f, j33), decision(f, j33))
+
+# `job merge` killed while its merge gate runs leaves the job in merging, HEAD at the factory's own sync
+# merge. Running it again accepts that commit and nothing else.
+hold, reached, checks_sh = f.work / "hold-merge-gate", f.work / "merge-gate-reached", f.repo / "factory/checks.sh"
+plain_checks = checks_sh.read_text()
+checks_sh.write_text(plain_checks + f'if [ -f "{hold}" ]; then touch "{reached}"; sleep 600; fi\n')
+def merge_killed_at_gate(jid):
+    hold.write_text("")
+    p = subprocess.Popen([str(f.repo / "factory/bin/job"), "merge", jid], env=f.env, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    deadline = time.monotonic() + 120
+    while not reached.exists() and p.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    os.killpg(p.pid, signal.SIGKILL); p.wait()  # the job, its gate and the checks script
+    got_there = reached.exists()
+    hold.unlink(); reached.unlink(missing_ok=True)
+    return got_there
+j34 = f.to_handoff_ready(ticket(34, "Interrupted"), "Interrupted", "interrupted.txt")
+f.team_commit_on_main("team6.txt")
+got_there = merge_killed_at_gate(j34)
+s, gated = f.state(j34), f.gated(j34)
+check("merge killed during its gate: still merging, the sync merge recorded before the gate ran, nothing pushed",
+      got_there and s["stage"] == "merging" and f.head(j34) != gated
+      and s.get("merge_sync") == {"round": 1, "gated": gated, "head": f.head(j34)} and f.origin_head(s["branch"]) == gated,
+      (got_there, s["stage"], s.get("merge_sync"), f.head(j34), gated))
+r = f.job("merge", j34)
+s = f.state(j34)
+check("re-run: the factory's own sync merge is accepted, gated and pushed; job handed off",
+      s["stage"] == "handoff" and s["pushed_head"] == s["merge_sync"]["head"] == f.head(j34) == f.origin_head(s["branch"])
+      and header_commit(merge_checks(f, j34)) == s["pushed_head"], (s["stage"], r.stdout, r.stderr, decision(f, j34)))
+j35 = f.to_handoff_ready(ticket(35, "Interrupted, then changed"), "Interrupted, then changed", "interrupted2.txt")
+f.team_commit_on_main("team7.txt")
+got_there = merge_killed_at_gate(j35)
+gated, sync_merge, stray = f.gated(j35), f.head(j35), f.commit(j35, "ontop.txt")
+r = f.job("merge", j35)
+s, why = f.state(j35), decision(f, j35)
+check("re-run with a commit on top of the sync merge: needs-human, both commits named, nothing pushed",
+      got_there and s["stage"] == "needs-human" and gated in why and stray in why and f.head(j35) == stray
+      and s["merge_sync"]["head"] == sync_merge and f.origin_head(s["branch"]) == gated and not merge_checks(f, j35).exists(),
+      (got_there, s["stage"], why, r.stdout, r.stderr))
+checks_sh.write_text(plain_checks)
+
+# A commit made after the gate, while the reviews run: approve refuses, needs-human is the way out.
+j36 = f.to_review(ticket(36, "Commit in review"), "Commit in review", "inreview.txt")
+gated, stray = f.gated(j36), f.commit(j36, "inreview2.txt")
+r = f.job("advance", j36, "approve", ok=False)
+check("commit after the gate, in review: approve refuses, naming both commits",
+      r.returncode != 0 and f.state(j36)["stage"] == "review" and gated in r.stderr and stray in r.stderr
+      and f"advance {j36} needs-human" in r.stderr, r.stderr)
+f.job("advance", j36, "needs-human")
+why = decision(f, j36)
+check("commit after the gate, in review: needs-human takes it (every review PASS, round 1), decision.md names both commits",
+      f.state(j36)["stage"] == "needs-human" and gated in why and stray in why, why)
+f.job("feedback", j36, stdin="Keep the extra commit and review it.\n")
+check("commit after the gate, in review: feedback sends it to build for round 2",
+      f.state(j36)["stage"] == "build" and f.state(j36)["round"] == 2, (f.state(j36)["stage"], f.state(j36)["round"]))
 reviewers = {p.name: p.read_text().split("---")[1] for p in (f.repo / ".claude/agents").glob("reviewer-*.md")}
 check("no reviewer's frontmatter names a model: config.json review_routing sets it", len(reviewers) >= 4
       and not [n for n, fm in reviewers.items() if "\nmodel:" in fm], reviewers.keys())
@@ -159,7 +261,8 @@ def gh_cfg(cfg):
     cfg["tracker"] = {"type": "github"}; cfg["codehost"] = {"type": "github"}
 ghdir = workdir("fake-gh"); gstate = ghdir / "gh_state.json"; glog = ghdir / "gh_log.jsonl"
 gstate.write_text(json.dumps({"issues": {n: {"title": t, "body": "b", "author": "alice", "labels": ["factory"],
-    "state": "OPEN", "comments": []} for n, t in (("21", "Add subtract"), ("22", "Blocked one"), ("23", "Clash"))}}))
+    "state": "OPEN", "comments": []} for n, t in (("21", "Add subtract"), ("22", "Blocked one"), ("23", "Clash"),
+                                                    ("24", "Late commit"), ("25", "Moved head"))}}))
 glog.write_text("")
 g = Factory("github-mode", gh_cfg, {"PATH": f"{FAKE_BIN}{os.pathsep}{os.environ['PATH']}", "FAKE_GH_STATE": str(gstate), "FAKE_GH_LOG": str(glog)})
 j21 = g.to_handoff_ready("21", "Add a subtract function", "subtract.txt")
@@ -175,6 +278,9 @@ check("APPROVE → PR marked ready and merged with --merge, job merged",
       st["prs"]["100"]["state"] == "MERGED" and st["prs"]["100"]["method"] == "--merge" and g.state(j21)["stage"] == "merged",
       (st["prs"]["100"], r.stdout, r.stderr))
 calls = [json.loads(l) for l in glog.read_text().splitlines()]
+check("the merge asked GitHub for the pushed head only (--match-head-commit), which is the gated commit here",
+      [c for c in calls if c[:2] == ["pr", "merge"]] == [["pr", "merge", "100", "--merge", "--match-head-commit", g.state(j21)["pushed_head"]]]
+      and g.state(j21)["pushed_head"] == g.gated(j21), [c for c in calls if c[:2] == ["pr", "merge"]])
 check("no issue comment for the merge on GitHub (Closes #n does it)",
       not any(c[:2] == ["issue", "close"] for c in calls), [c for c in calls if c[0] == "issue"])
 
@@ -211,5 +317,33 @@ pr23 = st["prs"][str(g.state(j23)["pr"])]
 check("github merge conflict: needs-human, decision on the PR, PR not merged",
       g.state(j23)["stage"] == "needs-human" and pr23["state"] == "OPEN"
       and "conflicts with main in: gclash.txt" in pr23["comments"][-1], (r.stdout, r.stderr, pr23))
+
+# A commit made after approval never reaches GitHub: no sync, no push, no merge.
+merge_calls = lambda pr: [c for c in (json.loads(l) for l in glog.read_text().splitlines()) if c[:3] == ["pr", "merge", str(pr)]]
+j24 = g.to_handoff_ready("24", "Late commit on GitHub", "glate.txt")
+gated, stray = g.gated(j24), g.commit(j24, "glate2.txt")
+r = g.job("merge", j24)
+s, why = g.state(j24), decision(g, j24)
+check("github, commit after approval: needs-human, decision.md names both commits, PR open and never asked to merge",
+      s["stage"] == "needs-human" and gated in why and stray in why
+      and json.loads(gstate.read_text())["prs"][str(s["pr"])]["state"] == "OPEN" and not merge_calls(s["pr"]),
+      (s["stage"], why, merge_calls(s["pr"]), r.stdout, r.stderr))
+check("github, commit after approval: no sync merge, origin still at the gated commit, no merge gate",
+      g.head(j24) == stray and g.origin_head(s["branch"]) == gated and not merge_checks(g, j24).exists(),
+      (g.head(j24), g.origin_head(s["branch"])))
+
+# Someone pushes to the PR's branch after the factory's push: GitHub refuses the merge.
+j25 = g.to_handoff_ready("25", "Moved head", "gmoved.txt")
+st = json.loads(gstate.read_text())
+st["push_before_merge"] = str(g.state(j25)["pr"])
+gstate.write_text(json.dumps(st))
+r = g.job("merge", j25)
+s = g.state(j25)
+pr25 = json.loads(gstate.read_text())["prs"][str(s["pr"])]
+check("github, PR head moved after the factory's push: needs-human, PR open, the merge asked for the pushed head only",
+      s["stage"] == "needs-human" and pr25["state"] == "OPEN" and "Head branch was modified" in decision(g, j25)
+      and merge_calls(s["pr"]) == [["pr", "merge", str(s["pr"]), "--merge", "--match-head-commit", s["pushed_head"]]]
+      and g.origin_head(s["branch"]) != s["pushed_head"] == g.gated(j25),
+      (s["stage"], pr25, merge_calls(s["pr"]), r.stdout, r.stderr))
 
 check.finish()
