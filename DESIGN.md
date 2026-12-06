@@ -294,6 +294,8 @@ Review, approval and the merge are bound to the commit the round's gate
 checked: a branch that has moved since goes to `needs-human` instead. The
 base sync is the only commit the factory adds after it, and on GitHub the
 merge goes through only while the PR's head is the commit the factory pushed.
+When the base branch has a merge queue, the job waits in `merging` and keeps
+its branch until GitHub reports the PR merged, and a later run finishes it.
 
 **You approve by merging.** The approver approves what it would merge itself
 and escalates the rest with a specific question; the issue is labeled

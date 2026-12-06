@@ -209,7 +209,13 @@ CHANGES never send a job back or hold it from approval. Below, `<advisory>` is
   `needs-human`. Then it syncs the branch with the base,
   runs the gate again, and pushes. On GitHub it then merges the PR, and only
   while the PR's head is the commit it pushed, ending in
-  `merged`. In git mode it ends in `handoff` instead: the issue gets a comment
+  `merged`. When the base branch has a merge queue, GitHub queues the PR
+  instead: `merge` prints `merging: PR #<n> is submitted; waiting for GitHub
+  to merge it`, the job stays in `merging` with its branch and worktree, holds
+  no slot, and is finished for this run. The next `factory/bin/job queue`
+  finishes it when GitHub has merged the PR, or moves it to `needs-human` when
+  the PR was closed, its head moved, or it left the merge queue. In git mode
+  it ends in `handoff` instead: the issue gets a comment
   that the branch is ready for a pull request, and the job waits, without a
   slot, until the team merges it. Tickets the job split off that were
   waiting for that point join the queue now, so run `factory/bin/job queue`
@@ -226,7 +232,9 @@ CHANGES never send a job back or hold it from approval. Below, `<advisory>` is
   posts the decision on it and labels the issue `factory:needs-human`.
 
 A job is finished for this run when it reaches `merged`, `delivered`,
-`rejected`, `needs-info`, `needs-human` or `handoff`.
+`rejected`, `needs-info`, `needs-human` or `handoff`, or when `job merge`
+leaves it in `merging` with its PR submitted and waiting for GitHub to merge
+it.
 
 **Reopened tickets.** A ticket whose job finished (`merged`, `delivered` or
 `rejected`) that is reopened and labeled `factory` (on Jira, moved to
@@ -303,7 +311,9 @@ respawn their agent; `build` spawns a new builder told it is resuming (it reads
 `build.md` and `git log` to see how far the last one got); `gate` runs the
 gate; `review` spawns only the reviewers whose `review-<r>.md` is missing in
 the current round; `approve` respawns the approver; `merging` runs
-`factory/bin/job merge <id>`. A `needs-info` job the author has answered shows
+`factory/bin/job merge <id>`. A `merging` job whose PR is submitted and
+waiting for GitHub to merge it shows as `wait`, not `resume`: leave it, the
+queue finishes or escalates it. A `needs-info` job the author has answered shows
 as `resume`: run `factory/bin/job advance <id> intake` and go to **intake**.
 
 ## /factory run <n>
