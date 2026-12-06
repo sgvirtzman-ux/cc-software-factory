@@ -25,7 +25,7 @@ skim a job on the dashboard and read the detail only where it matters.
 | Deliverables | `factory/lib/deliverables.py` | Files a job hands over instead of, or as well as, code: SQL scripts and data the team runs by hand. |
 | Orchestrator | `.claude/skills/factory/SKILL.md` | The session that runs `/factory`. Starts jobs, spawns agents, calls the scripts. Writes nothing itself. |
 | Agents | `.claude/agents/*.md` | One file per role. Each reads files, writes exactly one file, and replies with one line. |
-| State | `factory/jobs/<job-id>/` | `job.json` plus every agent's file. Gitignored, local to the machine running the factory. |
+| State | `factory/jobs/<job-id>/` | `job.json`, its history in `events.jsonl`, plus every agent's file. Gitignored, local to the machine running the factory. |
 | Spine | `factory/bin/job`, `gate`, `route` | Deterministic. `job` is the only writer of `job.json` and refuses illegal moves. |
 | Checks | `factory/checks.sh` | The repo's test, lint, typecheck and build commands. The only repo-specific script. |
 | Exit | the PR, or files on the ticket | A code job ends as a PR that closes its issue; merging it is the approval. A files job ends as files on the ticket; the team runs them and closes it. |
@@ -326,15 +326,41 @@ break this.
 (`factory/floor.html`) is for watching it. Both are static pages, served on
 localhost by `factory/bin/dashboard`, that poll the files the factory already
 writes: the `jobs/` listing, each `job.json`, a round's files, `config.json`.
-Neither writes anything, and the factory writes nothing for them. There is no
-event log, so the floor page works out what happened by comparing one poll
-with the last, and it draws only what the files can prove: a job's stage,
-round, gate result, verdicts and why it needs a human. It shows no backlog, no
-progress bar and nothing from before it was opened, because no file says so.
+Neither writes anything. `factory/bin/job` appends each job's `events.jsonl`
+(below) every time it saves `job.json`, but the pages don't read it yet, so
+the floor page works out what happened by comparing one poll with the last,
+and it draws only what the files can prove: a job's stage, round, gate result,
+verdicts and why it needs a human. It shows no backlog, no progress bar and
+nothing from before it was opened.
 What a viewer chooses (the camera, sound, quality) is kept in their browser,
 not in `config.json`, which is the factory's and protected. The page is drawn
 and its sounds are synthesized in code, with no build step, no library and no
 network, so it installs by copying files like everything else.
+
+**Each job keeps an event log.** `job.json` holds only where a job stands now,
+so `factory/bin/job`'s `save()`, its only writer, also appends what each save
+changed to `factory/jobs/<job-id>/events.jsonl`, one compact JSON line per
+event, after the new `job.json` is in place: `created`, `baseline`, `gate`,
+`verdict`, `pr` and `stage`. Every line has `v` (1), `t` (UTC, milliseconds),
+`job`, `event`, and the job's `stage`, `round` and `cost_usd` after it. A
+`stage` line to `needs-human` names its `cause` (`builder-blocked`,
+`gate-failed`, `rounds-exhausted`, `off-gated-commit`, `approver`,
+`merge-failed`); one back to `build` after feedback names the `feedback` file;
+`merged` or `delivered` marked by hand has `manual: true`. Lines hold ids,
+fixed values, numbers, the issue title and the PR URL, never free text. A
+failed append only warns, and the move is saved all the same. To read it:
+
+- No file means no history. A `baseline` first line means the history starts
+  partway through the job.
+- Parse only complete lines, ending in `\n`, and skip any line that doesn't
+  parse. Ignore event types and fields you don't know; `v` changes only for a
+  breaking change.
+- A `stage` line whose `from` doesn't match the previous line's `stage` means
+  a line is missing; the newer line's core fields are still correct.
+- Within a job, line order decides. `t` is for merging several jobs into one
+  timeline.
+- `factory/bin/dashboard` serves the file like every other job file, with no
+  `Range` support, so fetch it whole each time.
 
 ## Guardrails
 
