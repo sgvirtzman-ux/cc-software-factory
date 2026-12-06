@@ -281,7 +281,7 @@
       "minGapMs": 90,
       "shortSirenMs": 1800,
       "siren": { "wave": "triangle", "low": 466, "high": 622, "sweepHz": 0.5, "detune": 6, "gain": 0.07 },
-      "hum": { "wave": "sawtooth", "freqs": [98, 147], "lowpass": 560, "wobbleHz": 0.2, "gain": 0.04 },
+      "hum": { "wave": "sawtooth", "freqs": [98, 147], "lowpass": 560, "wobbleHz": 0.2, "gain": 0.03 },
       "sounds": {
         "thunk": [
           { "wave": "sine", "freq": [150, 55], "ms": 150, "gain": 0.3 },
