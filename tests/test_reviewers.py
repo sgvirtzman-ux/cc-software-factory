@@ -4,7 +4,7 @@ route: risk and intake's surfaces pick the reviewers; `deliverable_surfaces`
 adds `db` to every job that delivers files; `advisory_reviewers` marks the ones
 on trial. job: advisory CHANGES never send a job back or hold it from approval,
 but the round still waits for them. The agent files, the dashboard and the
-world page match config.json. job model: config.json `agent_models` sets the
+floor page match config.json. job model: config.json `agent_models` sets the
 model for intake, spec-writer, builder and approver, ignores reviewer keys with
 a warning and refuses bad values."""
 import json, os, re, sys
@@ -152,8 +152,8 @@ check("intake defines every configured surface",
 dash = (f.repo / "factory/dashboard.html").read_text()
 check("the dashboard orders every routed reviewer's file", all(f"'review-{r}'" in dash for r in routed), routed)
 # Opal Works draws a lens station and a verdict chip per reviewer from this table.
-world = (f.repo / "factory/world/tables.js").read_text()
-check("the world page knows every routed reviewer", all(f'{{ "name": "{r}", "short": "' in world for r in routed), routed)
+world = (f.repo / "factory/floor/tables.js").read_text()
+check("the floor page knows every routed reviewer", all(f'{{ "name": "{r}", "short": "' in world for r in routed), routed)
 
 # ---- Agent models ----------------------------------------------------------
 PIPELINE = ("intake", "spec-writer", "builder", "approver")
