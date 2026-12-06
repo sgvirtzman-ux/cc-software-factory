@@ -42,7 +42,7 @@ approver (opus*)   → APPROVE: sync origin/<base>, gate, then merge the PR (git
                               or push the branch and hand it off (git)
                               or, with deliverable files, put them on the ticket and hand off
                      ESCALATE: decision on the PR (github) or the issue, label factory:needs-human
-* frontmatter default; config.json agent_models overrides it
+* frontmatter default; config.json agent_models overrides it (and can set effort)
 ```
 
 A job delivers `code` (a branch and a PR), `files` (SQL scripts or data the
@@ -108,9 +108,17 @@ round or session, intake again after needs-info, and any respawn on resume
 too), run `factory/bin/job model <agent>`. If it prints a model, pass it as
 `model`; if it prints nothing, pass no `model`, and the agent's frontmatter
 sets it. If it exits non-zero, don't spawn the agent: stop that job and tell
-the user the message. Pass any warning it prints on to the user. Resuming an
-agent with `SendMessage` takes no model: it keeps the one it was spawned
-with. Each agent replies with one line;
+the user the message. Pass any warning it prints on to the user. On the same
+occasions, also run `factory/bin/job effort <agent>`, and pass the Agent
+tool's `effort` explicitly as it says: if it prints a level, pass it as
+`effort`; if it prints nothing, pass no `effort`. If it exits non-zero, don't
+spawn the agent: stop that job and tell the user the message. Pass any
+warning it prints on to the user. For the reviewers, pass `effort` from
+`job.json` `agents.effort.<r>` every time that key exists, and no `effort`
+when it doesn't (jobs routed before effort existed have no `agents.effort`).
+Resuming an agent with `SendMessage` takes no model or effort: it keeps both
+from its spawn. A config change takes effect at the agent's next fresh spawn;
+don't respawn an agent to pick it up. Each agent replies with one line;
 you are notified when it finishes, and you advance that job then. While agents
 run, don't poll and don't wait: end your turn with a one-line status.
 
@@ -139,7 +147,10 @@ short line per transition, e.g. `004-dark-mode #12: gate PASS → reviewing (cod
 **intake.** Spawn `intake` with `<header>`. When it returns, read its
 decision:
 
-- `ACCEPT`: run `factory/bin/route <id>`, then `factory/bin/job advance <id> spec`
+- `ACCEPT`: run `factory/bin/route <id>`. If it exits non-zero (a bad
+  `review_routing` or `surface_reviewers` entry, for example), don't advance
+  the job: stop that job and tell the user route's message. Otherwise run
+  `factory/bin/job advance <id> spec`
   (in a workspace it places the job in intake's `REPO`, or the label's; then it
   comments on the issue, moves a Jira issue to its in-progress status, and
   creates the worktree; in a workspace it also files a ticket for each repo
@@ -180,7 +191,7 @@ gate's `round-<N-1>/checks.md`, the reviews in `round-<N-1>/`, or
 
 **review.** Spawn every reviewer in `job.json` `agents.reviewers` **in one
 message**, so they run in parallel: `subagent_type` `reviewer-<r>`, model from
-the same map, prompt `<header> Review round <N>.` plus the port for `ux` and
+the same map and, when `agents.effort` has `<r>`, `effort` from it, prompt `<header> Review round <N>.` plus the port for `ux` and
 `ui`. **WAIT FOR ALL**, advisory reviewers included. Each time one finishes, run
 `factory/bin/job sync <id>` so the dashboard fills in. When every reviewer has
 finished:

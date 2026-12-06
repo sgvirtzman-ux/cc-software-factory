@@ -155,7 +155,9 @@ from `factory/config.json`: `review_routing` picks the code and silent-failure
 reviewers' per risk, and `surface_reviewers` picks the UX, UI, security and db
 reviewers'. The `fable` and `opus` shown for intake, spec-writer, builder and
 approver are their frontmatter defaults, which `agent_models` in
-`factory/config.json` can override. Reviewers in `advisory_reviewers` are on trial: they review every
+`factory/config.json` can override. Any of these entries can also set the
+agent's effort level (`{"model": "opus", "effort": "high"}`), which needs
+Claude Code 2.1.329 or later. Reviewers in `advisory_reviewers` are on trial: they review every
 round, but their CHANGES don't send a job back or block approval, and the
 approver records whether each of their findings held up. Take a reviewer off
 that list to give it a veto.
