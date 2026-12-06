@@ -1,6 +1,6 @@
 """Code hosts, end to end. Git mode with Jira: a local bare repo is the host and a
 teammate's clone merges (no-ff, rebase, squash). GitHub mode with a fake `gh`:
-the factory opens, escalates and merges the PR."""
+the factory opens, escalates and merges the PR, and waits for a merge queue."""
 import json, os, signal, subprocess, sys, time
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -262,7 +262,9 @@ def gh_cfg(cfg):
 ghdir = workdir("fake-gh"); gstate = ghdir / "gh_state.json"; glog = ghdir / "gh_log.jsonl"
 gstate.write_text(json.dumps({"issues": {n: {"title": t, "body": "b", "author": "alice", "labels": ["factory"],
     "state": "OPEN", "comments": []} for n, t in (("21", "Add subtract"), ("22", "Blocked one"), ("23", "Clash"),
-                                                    ("24", "Late commit"), ("25", "Moved head"))}}))
+                                                    ("24", "Late commit"), ("25", "Moved head"), ("26", "Queued"),
+                                                    ("27", "Closed in the queue"), ("28", "Moved in the queue"),
+                                                    ("29", "Left the queue"))}}))
 glog.write_text("")
 g = Factory("github-mode", gh_cfg, {"PATH": f"{FAKE_BIN}{os.pathsep}{os.environ['PATH']}", "FAKE_GH_STATE": str(gstate), "FAKE_GH_LOG": str(glog)})
 j21 = g.to_handoff_ready("21", "Add a subtract function", "subtract.txt")
@@ -277,6 +279,9 @@ st = json.loads(gstate.read_text())
 check("APPROVE → PR marked ready and merged with --merge, job merged",
       st["prs"]["100"]["state"] == "MERGED" and st["prs"]["100"]["method"] == "--merge" and g.state(j21)["stage"] == "merged",
       (st["prs"]["100"], r.stdout, r.stderr))
+check("merged at once: the same run says so, deletes the remote branch and removes the worktree",
+      "merged PR #100" in r.stdout and not g.remote_has(g.state(j21)["branch"]) and not Path(g.state(j21)["worktree"]).exists(),
+      (r.stdout, g.remote_has(g.state(j21)["branch"])))
 calls = [json.loads(l) for l in glog.read_text().splitlines()]
 check("the merge asked GitHub for the pushed head only (--match-head-commit), which is the gated commit here",
       [c for c in calls if c[:2] == ["pr", "merge"]] == [["pr", "merge", "100", "--merge", "--match-head-commit", g.state(j21)["pushed_head"]]]
@@ -345,5 +350,114 @@ check("github, PR head moved after the factory's push: needs-human, PR open, the
       and merge_calls(s["pr"]) == [["pr", "merge", str(s["pr"]), "--merge", "--match-head-commit", s["pushed_head"]]]
       and g.origin_head(s["branch"]) != s["pushed_head"] == g.gated(j25),
       (s["stage"], pr25, merge_calls(s["pr"]), r.stdout, r.stderr))
+check("github, PR head moved after the factory's push: nothing on record as submitted", "merge_submitted" not in s, s.get("merge_submitted"))
+
+# ---- A base branch with a merge queue: `gh pr merge` queues the PR, and GitHub merges it later.
+def gh_edit(change):
+    st = json.loads(gstate.read_text())
+    change(st)
+    gstate.write_text(json.dumps(st))
+gh_pr = lambda jid: json.loads(gstate.read_text())["prs"][str(g.state(jid)["pr"])]
+def set_pr(jid, **keys):
+    gh_edit(lambda st: st["prs"][str(g.state(jid)["pr"])].update(keys))
+def to_queued(issue, title, filename):
+    """An approved job whose PR `job merge` put in the merge queue. Returns (job id, the merge's result)."""
+    jid = g.to_handoff_ready(issue, title, filename)
+    gh_edit(lambda st: st.setdefault("merge_queue", []).append(g.state(jid)["pr"]))
+    return jid, g.job("merge", jid)
+waiting = lambda jid: f"PR #{g.state(jid)['pr']} is submitted; waiting for GitHub to merge it"
+wait_row = lambda issue, jid: f"wait\t{issue}\t{jid}\tmerging\t{waiting(jid)}"
+
+j26, r = to_queued("26", "Queued", "gqueued.txt")
+s, pr26 = g.state(j26), gh_pr(j26)
+check("merge queue: job merge exits 0 and says the PR is submitted and waiting",
+      r.returncode == 0 and f"{j26}: merging: {waiting(j26)}" in r.stdout, (r.stdout, r.stderr))
+check("merge queue: still merging, the submission on record for this round and pushed head",
+      s["stage"] == "merging" and s["merge_submitted"]["round"] == 1 and s["merge_submitted"]["head"] == s["pushed_head"]
+      and s["merge_submitted"]["at"], (s["stage"], s.get("merge_submitted"), s["pushed_head"]))
+check("merge queue: the PR is open and queued, the branch and the worktree are kept",
+      pr26["state"] == "OPEN" and pr26["queued"] is True and g.remote_has(s["branch"]) and Path(s["worktree"]).exists(),
+      (pr26, g.remote_has(s["branch"])))
+# Three more wait in the queue at once, for what GitHub may do to each. None of them holds a slot.
+j27, _ = to_queued("27", "Closed in the queue", "gclosed.txt")
+j28, _ = to_queued("28", "Moved in the queue", "gmovedq.txt")
+j29, _ = to_queued("29", "Left the queue", "gleft.txt")
+gh_edit(lambda st: st["issues"].update({"30": {"title": "Not started", "body": "b", "author": "alice",
+                                               "labels": ["factory"], "state": "OPEN", "comments": []}}))
+before = (merge_checks(g, j26).read_text(), merge_checks(g, j26).stat().st_mtime_ns, g.origin_head(s["branch"]),
+          json.loads(gstate.read_text())["issues"]["26"])
+q1, q2, r = g.job("queue"), g.job("queue"), g.job("merge", j26)
+check("pending: queue shows a wait row, not resume; job merge says it's waiting again",
+      all(wait_row("26", j26) in q.stdout and f"resume\t26\t" not in q.stdout for q in (q1, q2))
+      and r.returncode == 0 and f"{j26}: merging: {waiting(j26)}" in r.stdout, (q1.stdout, q2.stdout, r.stdout, r.stderr))
+check("pending: PRs waiting in the merge queue hold no concurrency slot (four wait, a new issue still starts)",
+      all(wait_row(n, j) in q1.stdout for n, j in (("27", j27), ("28", j28), ("29", j29)))
+      and "new\t30\t-\t-\tNot started" in q1.stdout and "hold\t" not in q1.stdout, q1.stdout)
+check("pending: submitted once, no new merge gate, no new push, the issue untouched, still merging",
+      merge_calls(s["pr"]) == [["pr", "merge", str(s["pr"]), "--merge", "--match-head-commit", s["pushed_head"]]]
+      and before == (merge_checks(g, j26).read_text(), merge_checks(g, j26).stat().st_mtime_ns, g.origin_head(s["branch"]),
+                     json.loads(gstate.read_text())["issues"]["26"])
+      and g.state(j26)["stage"] == "merging" and gh_pr(j26)["state"] == "OPEN",
+      (merge_calls(s["pr"]), g.state(j26)["stage"]))
+
+set_pr(j26, state="MERGED")  # GitHub merges it from the queue; a new process notices
+r = g.job("queue")
+check("merged from the queue: a fresh `job queue` finishes the job, deletes the branch and removes the worktree",
+      g.state(j26)["stage"] == "merged" and not g.remote_has(s["branch"]) and not Path(s["worktree"]).exists()
+      and f"skip\t26\t{j26}\tmerged" in r.stdout, (g.state(j26)["stage"], r.stdout, r.stderr))
+q, r = g.job("queue"), g.job("merge", j26, ok=False)
+check("merged from the queue: finished once (later runs leave it alone, and the PR was submitted once)",
+      f"skip\t26\t{j26}\tmerged" in q.stdout and r.returncode != 0 and "is in merged" in r.stderr
+      and len(merge_calls(s["pr"])) == 1 and g.state(j26)["stage"] == "merged", (q.stdout, r.stderr, merge_calls(s["pr"])))
+
+set_pr(j27, state="CLOSED")  # someone closes the queued PR
+r = g.job("merge", j27)
+s, why = g.state(j27), decision(g, j27)
+check("closed while queued: needs-human, decision.md says closed without merging and never says merged",
+      s["stage"] == "needs-human" and f"PR #{s['pr']} was closed without merging" in why and "merged" not in why
+      and f"{j27}: needs-human: PR #{s['pr']} was closed without merging" in r.stdout, (s["stage"], why, r.stdout, r.stderr))
+check("closed while queued: the decision is on the PR, the branch is kept, the PR was submitted once",
+      "closed without merging" in gh_pr(j27)["comments"][-1] and g.remote_has(s["branch"]) and len(merge_calls(s["pr"])) == 1,
+      (gh_pr(j27), merge_calls(s["pr"])))
+
+s = g.state(j28)  # someone pushes to the queued PR's branch
+moved = g.git("commit-tree", f"{s['pushed_head']}^{{tree}}", "-p", s["pushed_head"], "-m", "someone else's commit").strip()
+g.git("push", "-q", "origin", f"{moved}:refs/heads/{s['branch']}")
+r = g.job("queue")
+s, why = g.state(j28), decision(g, j28)
+check("head moved while queued: queue sends it to needs-human, decision.md names both heads and asks for a fresh round",
+      s["stage"] == "needs-human" and s["pushed_head"] in why and moved in why and moved != s["pushed_head"]
+      and "Send the job back with feedback for a fresh round" in why
+      and f"wait\t28\t{j28}\tneeds-human" in r.stdout, (s["stage"], why, r.stdout, r.stderr))
+check("head moved while queued: not submitted again, the branch is kept",
+      len(merge_calls(s["pr"])) == 1 and g.origin_head(s["branch"]) == moved, (merge_calls(s["pr"]), g.origin_head(s["branch"])))
+
+set_pr(j29, queued=False)  # someone takes the PR out of the merge queue
+r = g.job("queue")
+s, why = g.state(j29), decision(g, j29)
+check("removed from the merge queue: needs-human, decision.md says so, PR open, branch kept, not submitted again",
+      s["stage"] == "needs-human" and f"PR #{s['pr']} was removed from the merge queue" in why
+      and gh_pr(j29)["state"] == "OPEN" and g.remote_has(s["branch"]) and len(merge_calls(s["pr"])) == 1,
+      (s["stage"], why, r.stdout, r.stderr))
+
+# Feedback starts a fresh round; once that one is approved, the PR is submitted again.
+g.job("feedback", j29, stdin="Add one more file, then queue it again.\n")
+g.commit_and_push(j29, "gleft2.txt", "second round\n")
+g.job("advance", j29, "gate")
+check("fresh round: the first round's submission no longer counts",
+      g.state(j29)["round"] == 2 and g.state(j29)["merge_submitted"]["round"] == 1, g.state(j29).get("merge_submitted"))
+gate = g.bin("gate", j29, ok=False)
+assert "GATE: PASS" in gate.stdout, gate.stdout + gate.stderr
+g.job("advance", j29, "review"); g.pass_reviews(j29); g.job("sync", j29); g.job("advance", j29, "approve")
+(g.dir(j29) / "decision.md").write_text("APPROVE\n\n## Summary\n- meets the spec\n\n## Why\nGood.\n")
+g.team_commit_on_main("gteam.txt")  # so the merge has to sync
+r = g.job("merge", j29)
+s = g.state(j29)
+check("fresh round: job merge syncs, gates, pushes and submits the PR again, on record for round 2",
+      s["stage"] == "merging" and waiting(j29) in r.stdout and s["merge_submitted"]["round"] == 2
+      and s["merge_submitted"]["head"] == s["pushed_head"] == g.origin_head(s["branch"]) != g.gated(j29)
+      and header_commit(g.dir(j29) / "round-2" / "merge-checks.md") == s["pushed_head"]
+      and [c[-1] for c in merge_calls(s["pr"])][1:] == [s["pushed_head"]] and len(merge_calls(s["pr"])) == 2
+      and gh_pr(j29)["queued"] is True, (s["stage"], s.get("merge_submitted"), merge_calls(s["pr"]), r.stdout, r.stderr))
 
 check.finish()
