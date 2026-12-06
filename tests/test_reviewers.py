@@ -144,6 +144,17 @@ for r in routed - set(missing):
     if f"\nname: reviewer-{r}\n" not in fm or "\nmodel:" in fm or f"round-<N>/review-{r}.md" not in text:
         bad.append(r)
 check("each reviewer agent is named for its file, names no model, and writes review-<r>.md", not bad, bad)
+READ_IN_FULL = "Read both files in full before you review: read a long file in parts until you reach its end, never only its start."
+BEFORE_REPLY = ("## Before you reply\n\nYour review is the file `<job folder>/round-<N>/review-{r}.md`, not your reply. "
+                "Until that file is written there is no review: the orchestrator goes by the file, never by your reply, "
+                "so a reply without the file counts for nothing. Write the file before you reply. Then reply with one "
+                "line: the first line of review-{r}.md as it is on disk, copied exactly, so your reply and your file "
+                "can't disagree.")
+squash = lambda s: " ".join(s.split())
+bad = [r for r in sorted(routed - set(missing))
+       if squash(READ_IN_FULL) not in squash((agents / f"reviewer-{r}.md").read_text())
+       or squash(BEFORE_REPLY.format(r=r)) not in squash((agents / f"reviewer-{r}.md").read_text())]
+check("every reviewer agent carries the same read-in-full and write-before-reply wording", not bad, bad)
 surfaces = {s for d in cfg["deliverable_surfaces"].values() for s in d}
 check("deliverable_surfaces names only configured surfaces", surfaces <= set(cfg["surface_reviewers"]), surfaces)
 intake = (f.repo / ".claude/agents/intake.md").read_text()

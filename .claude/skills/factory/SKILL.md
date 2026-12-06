@@ -182,8 +182,22 @@ gate's `round-<N-1>/checks.md`, the reviews in `round-<N-1>/`, or
 message**, so they run in parallel: `subagent_type` `reviewer-<r>`, model from
 the same map, prompt `<header> Review round <N>.` plus the port for `ux` and
 `ui`. **WAIT FOR ALL**, advisory reviewers included. Each time one finishes, run
-`factory/bin/job sync <id>` so the dashboard fills in. When every reviewer has
-finished:
+`factory/bin/job sync <id>` so the dashboard fills in.
+
+Go by `sync`, not by the reviewer's reply: a reviewer is finished only when
+`sync` shows it as `PASS` or `CHANGES`. When a reviewer returns and `sync`
+shows it as `pending` (no `review-<r>.md`) or `invalid` (its first line isn't
+a verdict), respawn that one reviewer once, with the same `subagent_type`, the
+same model and the same prompt, followed by
+`Your review file round-<N>/review-<r>.md is missing or has no verdict line. Read all of spec.md and build.md, write the file, then reply with its first line.`
+A reviewer that **Resuming** spawns counts as a fresh spawn and gets this one
+respawn too. If `sync` still shows it as `pending` or `invalid` after that
+respawn, don't respawn it again and don't run `job advance`, which refuses
+while a review is missing or has no verdict: stop this job and tell the user
+which reviewer returned twice without a valid `round-<N>/review-<r>.md`. This
+applies to advisory reviewers too, because the step waits for all of them.
+
+When every reviewer has finished:
 
 Reviewers listed in `job.json` `agents.advisory` (from `config.json`
 `advisory_reviewers`; `sync` marks them `(advisory)`) are on trial: their
