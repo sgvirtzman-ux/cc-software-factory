@@ -21,7 +21,7 @@ def gh_cfg(cfg):
     cfg["tracker"] = {"type": "github"}; cfg["codehost"] = {"type": "github"}; cfg["concurrency"] = 20
 ghdir = workdir("fake-gh-reviewers"); gstate = ghdir / "gh_state.json"; glog = ghdir / "gh_log.jsonl"
 gstate.write_text(json.dumps({"issues": {str(n): {"title": f"Issue {n}", "body": "b", "author": "alice", "labels": ["factory"],
-    "state": "OPEN", "comments": []} for n in range(31, 46)}}))
+    "state": "OPEN", "comments": []} for n in range(31, 48)}}))
 glog.write_text("")
 f = Factory("reviewers", gh_cfg, {"PATH": f"{FAKE_BIN}{os.pathsep}{os.environ['PATH']}", "FAKE_GH_STATE": str(gstate),
                                    "FAKE_GH_LOG": str(glog)})
@@ -117,6 +117,56 @@ check("a blocking CHANGES sends the job to the next round", f.state(j5)["round"]
 to_review(j3, deliverable="files")
 review(j3, "code", "PASS"); review(j3, "db", "PASS"); f.job("sync", j3); f.job("advance", j3, "approve")
 check("a files job's review round completes with the db review", f.state(j3)["stage"] == "approve", f.state(j3)["stage"])
+
+# ---- A reviewer that failed its respawn ------------------------------------
+ja, _ = accept("45", "medium", "none")
+to_review(ja)
+review(ja, "code", "PASS"); f.job("sync", ja)
+for stage in ("approve", "build", "needs-human"):
+    r = f.job("advance", ja, stage, ok=False)
+    check(f"with a review missing, a plain advance to {stage} still refuses and the job stays in review",
+          r.returncode != 0 and "missing reviews from: silent-failures" in r.stderr and f.state(ja)["stage"] == "review",
+          (r.stderr, f.state(ja)["stage"]))
+f.job("advance", ja, "needs-human", "--reviewer-failed")
+dec = (f.dir(ja) / "decision.md").read_text()
+check("--reviewer-failed escalates a missing review, naming the reviewer, the round, missing and (advisory)",
+      f.state(ja)["stage"] == "needs-human"
+      and dec.startswith("ESCALATE\n\n## Why\nRound 1 has no valid review from: silent-failures.\n")
+      and "- `silent-failures` (advisory): round-1/review-silent-failures.md is missing." in dec
+      and "`code`" not in dec and "feedback" in dec and "reject" in dec
+      and "## Summary" not in dec and "## For the human" not in dec, dec)
+st = json.loads(gstate.read_text())
+last = st["prs"][str(f.state(ja)["pr"])]["comments"][-1]
+check("the reviewer-failed escalation is posted on the PR and the issue is labeled",
+      last.startswith("<!-- factory -->") and "### Factory: needs a human" in last and "silent-failures" in last
+      and "factory:needs-human" in st["issues"]["45"]["labels"], (last, st["issues"]["45"]["labels"]))
+
+jb, _ = accept("46", "medium", "none")
+to_review(jb)
+(f.dir(jb) / "round-1" / "review-code.md").write_text("Looks fine to me.\n")
+review(jb, "silent-failures", "PASS")
+f.job("advance", jb, "needs-human", "--reviewer-failed")
+dec = (f.dir(jb) / "decision.md").read_text()
+check("--reviewer-failed escalates an invalid review, naming it as having no verdict line",
+      f.state(jb)["stage"] == "needs-human" and "Round 1 has no valid review from: code." in dec
+      and "- `code`: round-1/review-code.md has no verdict line" in dec and "advisory" not in dec, dec)
+
+jc, _ = accept("47", "medium", "none")
+to_review(jc)
+review(jc, "code", "PASS"); review(jc, "silent-failures", "CHANGES")
+r = f.job("advance", jc, "needs-human", "--reviewer-failed", ok=False)
+check("--reviewer-failed refuses when every review has a verdict, and changes nothing",
+      r.returncode != 0 and "every review in round 1 has a verdict" in r.stderr and f.state(jc)["stage"] == "review"
+      and not (f.dir(jc) / "decision.md").exists(), (r.stderr, f.state(jc)["stage"]))
+r = f.job("advance", jc, "build", "--reviewer-failed", ok=False)
+r2 = f.job("advance", j5, "needs-human", "--reviewer-failed", ok=False)
+check("--reviewer-failed refuses for any move but review → needs-human, and changes nothing",
+      r.returncode != 0 and "only for review → needs-human" in r.stderr and f.state(jc)["stage"] == "review"
+      and r2.returncode != 0 and "only for review → needs-human" in r2.stderr and f.state(j5)["stage"] == "build"
+      and not (f.dir(j5) / "decision.md").exists(), (r.stderr, r2.stderr))
+r = f.job("advance", jc, "needs-human", "--force", ok=False)
+check("advance takes no third argument but --reviewer-failed",
+      r.returncode != 0 and "bad arguments" in r.stderr and f.state(jc)["stage"] == "review", r.stderr)
 
 # Promoting a reviewer out of the trial: take it off advisory_reviewers and its CHANGES block again.
 cfg = json.loads(cfg_path.read_text()); cfg["advisory_reviewers"] = ["db"]; cfg_path.write_text(json.dumps(cfg, indent=2))
