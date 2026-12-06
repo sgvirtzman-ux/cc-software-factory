@@ -355,8 +355,8 @@ event, after the new `job.json` is in place: `created`, `baseline`, `gate`,
 `verdict`, `pr` and `stage`. Every line has `v` (1), `t` (UTC, milliseconds),
 `job`, `event`, and the job's `stage`, `round` and `cost_usd` after it. A
 `stage` line to `needs-human` names its `cause` (`builder-blocked`,
-`gate-failed`, `rounds-exhausted`, `off-gated-commit`, `approver`,
-`merge-failed`); one back to `build` after feedback names the `feedback` file;
+`gate-failed`, `rounds-exhausted`, `off-gated-commit`, `reviewer-failed`,
+`approver`, `merge-failed`); one back to `build` after feedback names the `feedback` file;
 `merged` or `delivered` marked by hand has `manual: true`. Lines hold ids,
 fixed values, numbers, the issue title and the PR URL, never free text. A
 failed append only warns, and the move is saved all the same. To read it:

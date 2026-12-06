@@ -203,10 +203,13 @@ same model and the same prompt, followed by
 `Your review file round-<N>/review-<r>.md is missing or has no verdict line. Read all of spec.md and build.md, write the file, then reply with its first line.`
 A reviewer that **Resuming** spawns counts as a fresh spawn and gets this one
 respawn too. If `sync` still shows it as `pending` or `invalid` after that
-respawn, don't respawn it again and don't run `job advance`, which refuses
-while a review is missing or has no verdict: stop this job and tell the user
+respawn, don't respawn it again: run
+`factory/bin/job advance <id> needs-human --reviewer-failed`, which escalates
+the job naming each reviewer with no valid review file, and tell the user
 which reviewer returned twice without a valid `round-<N>/review-<r>.md`. This
 applies to advisory reviewers too, because the step waits for all of them.
+The flag is only for this case: the plain `job advance` moves below still
+refuse while a review is missing or has no verdict.
 
 When every reviewer has finished:
 
