@@ -36,6 +36,10 @@ Usage:
                                  With Jira's tracker.subtasks, intake → spec opens the sub-task the
                                  job is tracked on from then on (and files the other repos' parts
                                  as sub-tasks of the same issue)
+  job advance <job> needs-human --reviewer-failed
+                                 review → needs-human when a reviewer has no valid review file after
+                                 its one respawn; the escalation names each one. Refused when every
+                                 review has a verdict
   job merge <job>                APPROVE → sync with the base branch, gate, then merge the PR
                                  (github) or push the branch and hand it to the team (git).
                                  When GitHub queues the PR instead of merging it at once, the
@@ -787,6 +791,23 @@ def check_reviews_done(job):
     require(not bad, f"first line isn't a verdict in review-{bad[0]}.md" if bad else "")
 
 
+def reviewer_failed_why(job):
+    """decision.md's Why for `advance <job> needs-human --reviewer-failed`, naming each reviewer with no
+    valid review file; refuses when every review has a verdict."""
+    n, adv = job["round"], advisory(job)
+    failed = [r for r, v in job["reviews"].items() if v in {"pending", "invalid"}]
+    require(failed, f"every review in round {n} has a verdict; --reviewer-failed is only for a reviewer "
+                    "with no valid review file")
+    lines = [f"Round {n} has no valid review from: {', '.join(failed)}.", ""]
+    for r in failed:
+        what = ("is missing" if job["reviews"][r] == "pending" else
+                "has no verdict line (its first line isn't `VERDICT: PASS` or `VERDICT: CHANGES`)")
+        lines.append(f"- `{r}`{' (advisory)' if r in adv else ''}: round-{n}/review-{r}.md {what}.")
+    lines += ["", "They returned without a valid review file after their one respawn. Send the job back with "
+                  "feedback for a fresh round (a new gate, reviews and approval), or reject the job."]
+    return "\n".join(lines)
+
+
 SPLIT_HEAD = re.compile(r"^`?([A-Za-z0-9][A-Za-z0-9._-]*)`?\s*(?::\s*(.*))?$")
 
 
@@ -1044,8 +1065,10 @@ def next_round(job):
     job["reviews"] = {}
 
 
-def advance(job, stage, force=False):
+def advance(job, stage, force=False, reviewer_failed=False):
     old = job["stage"]
+    require(not reviewer_failed or (old, stage) == ("review", "needs-human"),
+            f"--reviewer-failed is only for review → needs-human, not {old} → {stage}")
     require(stage in TRANSITIONS.get(old, set()) or (stage == "merged" and old not in TERMINAL),
             f"{job['id']}: {old} → {stage} is not a legal transition")
     d = job_dir(job["id"])
@@ -1206,6 +1229,9 @@ def advance(job, stage, force=False):
                               f"See round-{job['round']}/checks.md.", "gate-failed")
             else:
                 next_round(job)
+
+    elif old == "review" and reviewer_failed:  # → needs-human: a reviewer failed its respawn
+        escalate(job, reviewer_failed_why(job), "reviewer-failed")
 
     elif old == "review":
         check_reviews_done(job)
@@ -1965,8 +1991,8 @@ def main(argv):
             cmd_queue()
         elif cmd == "create" and len(args) == 1:
             cmd_create(args[0])
-        elif cmd == "advance" and len(args) == 2:
-            job = advance(sync(resolve(args[0])), args[1])
+        elif cmd == "advance" and (len(args) == 2 or len(args) == 3 and args[2] == "--reviewer-failed"):
+            job = advance(sync(resolve(args[0])), args[1], reviewer_failed=len(args) == 3)
             save(sync(job))
             print(f"{job['id']}: {job['stage']} (round {job['round']})")
         elif cmd == "merge" and len(args) == 1:
