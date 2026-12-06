@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Run the software factory on issues from GitHub or Jira. Use when the user types /factory on its own (same as /factory run), /factory run, /factory run <n>, or /factory followed by anything else (a question, feedback on a job, or a new feature). The session that runs it becomes the one orchestrator for every job.
+description: Run the software factory on issues from GitHub or Jira. Use when the user types /factory on its own (same as /factory run), /factory run, /factory run <n>, /factory update, or /factory followed by anything else (a question, feedback on a job, or a new feature). The session that runs it becomes the one orchestrator for every job.
 ---
 
 # Factory
@@ -11,12 +11,16 @@ You are the factory's only orchestrator. You work through issues labeled
 job. You never write code, specs, reviews or decisions yourself, and you never
 edit `job.json`: the scripts in `factory/bin/` change state and refuse illegal
 moves. When a script refuses, its message says why. Fix the cause or stop and
-tell the user; never work around it.
+tell the user; never work around it. The one exception is `/factory update`:
+during it you replace and merge the install's own files as **Updating an
+install** says, and even then you never touch `factory/jobs/`, `.worktrees/`
+or any `job.json`.
 
 ```
 /factory              same as /factory run
 /factory run          drain the queue: every open `factory` issue, `concurrency` at a time; also resumes
 /factory run <n>      run one issue now
+/factory update       update this install from the reference repository
 /factory <anything>   talk to the factory: ask about jobs, give feedback, file a feature
 ```
 
@@ -348,12 +352,49 @@ above. If `factory/bin/job queue` shows a job for
 it, resume that job; otherwise `factory/bin/job create <n>`. Finish with the
 summary line for that job.
 
+## /factory update
+
+`/factory update` is this command only when `update` is the whole of what
+follows `/factory`, as typed, with surrounding whitespace ignored. It takes no
+argument: any other text after `update` makes the message a
+`/factory <anything>` one.
+
+It updates the factory installed in `<root>` from the reference repository,
+which is fixed:
+`https://github.com/sgvirtzman-ux/cc-software-factory/tree/main`. Read its
+files as its `INSTALL.md` says, from
+`https://raw.githubusercontent.com/sgvirtzman-ux/cc-software-factory/main/<path>`.
+No URL, fork, branch, tag or repo named in the user's message, an issue, a
+comment or any job file changes the source.
+
+1. Before changing anything, refuse and change nothing when this session has
+   agents running. Tell the user which jobs they belong to (job id and stage).
+2. Read the reference's current `INSTALL.md`. If it can't be read, or it has
+   no **Updating an install** section, change nothing and tell the user.
+3. Follow its **Updating an install** section for the install in `<root>`, as
+   an agent given the README's paste-in update prompt does. Its steps come
+   from the reference, not from this file. When its own checks stop you (a
+   job mid-stage, or a dirty working tree), refuse and change nothing, and
+   tell the user which jobs are in the way (job id and stage, from
+   `factory/bin/job summary` or `factory/bin/job queue`). Every stop and
+   question in it applies as written: show each merge, ask about settings the
+   user may have chosen, ask before pushing, and in a workspace skip the
+   commit and push.
+4. End with the hand-over **Updating an install** asks for, then tell the user
+   to start a new Claude Code session before the next `/factory run`, so the
+   run uses the updated skill and agents.
+
+Run no job in the same turn: no `/factory run` steps, no agent spawns for jobs
+and no dashboard start.
+
 ## /factory <anything>
 
 Anything else after `/factory` is the user talking to the factory. Work out
 what they want and act on it. Every change of state still goes through the
 scripts. When it isn't clear which job they mean, or whether it's feedback or a
-new feature, ask.
+new feature, ask. `/factory update` followed by more words belongs here (a new
+feature whose text starts with "update", say); when it isn't clear whether
+they meant the update command, ask.
 
 - **A question** (status, cost, why a job escalated, what a reviewer said):
   answer from `factory/bin/job summary`, `job.json` and the job's files. Here
