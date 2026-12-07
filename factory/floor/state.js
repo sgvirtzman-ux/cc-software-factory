@@ -162,7 +162,7 @@
   // How many stages a job has cleared, of T.facets: a facet of the gem lights
   // for each. Rework puts a job back at the bench, so its later facets go dark
   // again. A job that waits on a person keeps what it had when it stopped.
-  const CLEARED = { intake: 0, 'needs-info': 0, rejected: 0, spec: 1, build: 2, gate: 3, review: 4, approve: 5, merging: 6, handoff: 6, merged: 7, delivered: 7 }
+  const CLEARED = { intake: 0, 'needs-info': 0, rejected: 0, spec: 1, 'needs-decision': 1, build: 2, gate: 3, review: 4, approve: 5, merging: 6, handoff: 6, merged: 7, delivered: 7 }
   const STOPPED_AT = { 'builder-blocked': 2, 'gate-failed': 3, 'rounds-exhausted': 4, approver: 5, 'merge-failed': 6 }
 
   function cleared(view) {
