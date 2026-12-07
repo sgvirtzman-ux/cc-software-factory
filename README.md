@@ -65,6 +65,8 @@ intake (fable) ── NEEDS-INFO → asks the author on the issue, waits for a r
 route (script)    picks reviewers and models from config.json
         ▼
 spec-writer (opus) → spec.md
+        │         optional hold (spec_hold): a spec that lists product decisions waits,
+        │         labeled factory:needs-decision, until you approve it or send it back
         ▼
 builder (opus) → commits, pushes (GitHub: the factory opens a draft PR)
         ▼            ▲
@@ -109,6 +111,13 @@ One Claude Code session orchestrates every job, `concurrency` at a time
 You approve by merging the PR on GitHub. To change an escalated PR, tell the
 factory what you want with `/factory`. To drop a job that waits on you or on
 its author, tell the factory to reject it.
+
+With `spec_hold` on in `factory/config.json` (it is off by default), a spec
+that lists product or business decisions stops before anything is built: the
+job waits in `needs-decision`, with the decisions on its ticket. Tell the
+factory to approve the spec (`/factory approve the spec for 12`), or tell it
+what to change and the spec goes back to the spec writer. Comments on the
+ticket never approve a spec; only your words to `/factory` do.
 
 ## What's in here
 

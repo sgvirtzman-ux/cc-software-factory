@@ -36,7 +36,8 @@ skim a job on the dashboard and read the detail only where it matters.
 intake (fable*)    → ACCEPT (scope possibly changed) | NEEDS-INFO | REJECT, posted as an issue comment
 route (script)     → reviewers + models from risk/surfaces via config.json
 worktree           → the job's branch (factory/<job-id> by default) from origin/main
-spec-writer (opus*) → spec.md
+spec-writer (opus*) → spec.md; with spec_hold on, one that lists product decisions waits in
+                     needs-decision (label factory:needs-decision) for you to approve or send back
 builder (opus*)    → commits and pushes; on GitHub the factory opens the draft PR
 gate (script)      → checks.sh; FAIL → builder gets the log, no reviewers spawned
 reviewers (routed) → parallel, WAIT FOR ALL; CHANGES → builder → gate → reviewers (max rounds);
@@ -47,9 +48,9 @@ approver (opus*)   → APPROVE: sync origin/main, gate, then gh pr merge (github
 * frontmatter default; config.json agent_models overrides it (and can set effort)
 ```
 
-`stage` in `job.json` is one of `intake`, `needs-info`, `spec`, `build`,
-`gate`, `review`, `approve`, `merging`, `needs-human`, `handoff`, `merged`,
-`delivered`, `rejected`.
+`stage` in `job.json` is one of `intake`, `needs-info`, `spec`,
+`needs-decision`, `build`, `gate`, `review`, `approve`, `merging`,
+`needs-human`, `handoff`, `merged`, `delivered`, `rejected`.
 The legal moves are in `TRANSITIONS` at the top of `factory/bin/job`.
 
 ## Decisions
@@ -318,6 +319,27 @@ the job runs another round. To drop a job that waits on you or on its author,
 tell the factory to reject it: the reason goes on the issue, its PR closes or
 its branch is deleted, and the job moves to Done.
 
+**A product decision can stop a job before it's built, if you ask for that.**
+The approver escalates a change that rests on a product or business decision,
+but only after the build, the gate and the reviews are paid for. `spec_hold`
+in `config.json` moves that question to before the build. It is off by
+default, and then nothing changes. With it on, a spec that lists such
+decisions under `## Decisions needed` parks in `needs-decision`: the
+decisions go on the ticket, the issue is labeled `factory:needs-decision`, no
+round starts and the job holds no slot. Only product decisions park a job.
+The spec writer's routine technical calls stay under `## Assumptions`, and a
+spec without the section goes straight to the builder, so the hold costs
+nothing on ordinary work. You answer through `/factory`: approve the spec, or
+send it back with your words as `feedback-<k>.md`, and the spec writer writes
+a new one (the spec you saw is kept as `spec-<m>.md`). Comments on the ticket
+never approve a spec. The approval is tied to the file: `job approve-spec`
+records who approved, when, and `spec.md`'s sha256 in `job.json`, and the
+approver's prompt carries `job spec-approval`'s verdict on it. While the hash
+still matches, the decisions the spec listed are settled and the approver
+doesn't escalate on them again; if `spec.md` changed after the approval, it
+counts for nothing, and a product decision the spec never listed is still the
+approver's to escalate.
+
 **State is files, so runs resume.** Every fact the orchestrator needs is in
 `factory/jobs/`. If the session dies or compacts, a fresh `/factory run` reads
 the queue and resumes every job from its stage.
@@ -356,7 +378,8 @@ event, after the new `job.json` is in place: `created`, `baseline`, `gate`,
 `job`, `event`, and the job's `stage`, `round` and `cost_usd` after it. A
 `stage` line to `needs-human` names its `cause` (`builder-blocked`,
 `gate-failed`, `rounds-exhausted`, `off-gated-commit`, `reviewer-failed`,
-`approver`, `merge-failed`); one back to `build` after feedback names the `feedback` file;
+`approver`, `merge-failed`); one back to `build` after feedback, or back to
+`spec` for a held spec, names the `feedback` file;
 `merged` or `delivered` marked by hand has `manual: true`. Lines hold ids,
 fixed values, numbers, the issue title and the PR URL, never free text. A
 failed append only warns, and the move is saved all the same. To read it:
