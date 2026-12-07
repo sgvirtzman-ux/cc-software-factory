@@ -115,6 +115,13 @@ every = set(transitions) | {t for ts in transitions.values() for t in ts} | term
 check("every stage the factory has is a station", set(stages) == every, set(stages) ^ every)
 districts = {d["id"] for d in tables["districts"]}
 check("every station is in a district", all(s["district"] in districts for s in tables["stages"]) and tables["unknown"]["district"] in districts)
+held, drafting = stages["needs-decision"], stages["spec"]
+apart = lambda a, b: a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1]
+check("a spec held for a decision rests at the Drafting Table, clear of the spec being written, and isn't at work",
+      held["district"] == drafting["district"] == "blueprint" and not held.get("live") and apart(held["area"], drafting["area"])
+      and all(v >= 0 for v in held["area"]) and held["area"][0] + held["area"][2] <= 1 and held["area"][1] + held["area"][3] <= 1, held)
+check("a belt takes it there and back, and a chute to the scrap heap",
+      ["spec", "needs-decision", "belt"] in tables["edges"] and ["needs-decision", "rejected", "chute"] in tables["edges"])
 bayed = [s for s in tables["stages"] if s.get("bays")]
 check("the stations with bays are build and review, and each has a rack on the ground in front of its district",
       {s["stage"] for s in bayed} == {"build", "review"} and all(s["rack"][1] >= 1 and 0 <= s["rack"][0] and s["rack"][0] + s["rack"][2] <= 1 for s in bayed)
@@ -201,6 +208,7 @@ cases = {
     "an escalation resolved by a reject": lambda sc, j, st, w: w[-2:] == ["needs-human", "rejected"],
     "an escalation resolved by a person's merge": lambda sc, j, st, w: w[-2:] == ["needs-human", "merged"],
     "git mode: a code job handed off, then merged by a person": lambda sc, j, st, w: j.get("git") is True and j.get("deliverable", "code") == "code" and w[-3:] == ["merging", "handoff", "merged"],
+    "a spec held for a person's decision: sent back, held again, then approved and built": lambda sc, j, st, w: w == ["intake", "spec", "needs-decision", "spec", "needs-decision", "build", "gate", "review", "approve", "merging", "merged"],
 }
 missing = [name for name, pred in cases.items() if not has(pred)]
 check("the demo has a scenario for every case the world draws", not missing, missing)
@@ -253,6 +261,9 @@ icons = set(re.findall(r"(?m)^    (\w+)\(g, s\)", sources["floor/art.js"]))
 check("each accident is drawn, and each cause's shape is an icon", {c["accident"] for c in al["causes"]} <= accidents and {c["icon"] for c in al["causes"]} <= icons,
       ({c["accident"] for c in al["causes"]} - accidents, {c["icon"] for c in al["causes"]} - icons))
 alarm_code = stripped["floor/render.js"] + stripped["floor/props.js"]
+knows = sorted(name for name, text in stripped.items() if "needs-decision" in text)
+check("a spec held for a decision has no alarm, siren, art or sound of its own: only the tables, the data, the state, the demo and the news know the stage",
+      knows == ["floor/data.js", "floor/demo.js", "floor/news.js", "floor/state.js", "floor/tables.js"], knows)
 check("the hand-off pad has no siren lamp, and its beacon is never magenta",
       "'handoff'" not in re.search(r"function sirenSpot\(.*?\n  \}", sources["floor/scene.js"], re.S).group(0).replace("Hand-off", "")
       and re.search(r"if \(F\.handoff\) \{.*?mix\(C\.amber, C\.cyan", stripped["floor/render.js"], re.S) is not None)
@@ -633,6 +644,17 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
   check('handoff: the card\'s flag and hint, by deliverable', b.flag === 'ready for PR' && b.hint[0] === 'open a PR from factory/002-h and merge it' && c.flag === 'ready for handoff' && c.hint[0] === 'run the files on the ticket, then close it')
   check('a files job counts its deliverables', c.kind === 'files' && c.filesCount === 2 && b.filesCount === null)
   check('links as on the card; only a web address becomes a link', same(d.links, [{ text: 'issue PROJ-7', url: 'https' + '://jira.example/PROJ-7' }, { text: 'sub-task PROJ-9', url: null }]) && d.reopen === 'reopen of 001', d.links)
+  io = folder({ 'config.json': '{}' }); put(io, '001-d', 'needs-decision', { ended: ago(0.01) }); put(io, '002-d', 'spec'); put(io, '003-d', 'needs-human', { round: 1 })
+  r = await io.store.poll()
+  const heldSpec = r.snapshot.jobs[0], heldLand = OW.state.place(r.snapshot, null)
+  check('a held spec: the card\'s flag and hint, in the Needs human column, and not at work',
+    heldSpec.flag === 'decision needed' && same(heldSpec.hint, ['approve the spec or send it back', '/factory <anything>']) && heldSpec.known && heldSpec.column === 'Needs human'
+    && !heldSpec.live && !heldSpec.done && heldSpec.cause === null && r.snapshot.running === 1 && r.snapshot.problems.length === 0, heldSpec)
+  const [heldAt, draftAt] = [heldLand.byId.get('001-d'), heldLand.byId.get('002-d')]
+  check('it rests at the Drafting Table, apart from the spec being written, with the one facet it has cleared and nobody working on it',
+    heldAt.district === 'blueprint' && draftAt.district === 'blueprint' && heldAt.station === 'needs-decision' && Math.hypot(heldAt.x - draftAt.x, heldAt.y - draftAt.y) > 1
+    && heldAt.facets === 1 && !heldLand.crew.some((c) => c.job === '001-d') && heldLand.crew.some((c) => c.job === '002-d'), [heldAt, draftAt])
+  check('and it is no alarm: only the job that needs a human is in the Alarm Bay', same(heldLand.alarm.waiting, ['003-d']) && !('001-d' in heldLand.alarm.causes))
   const why = (text, build) => OW.data.escalationCause('ESCALATE\n\n## Why\n' + text + '\n', build || null)
   const causes = [why('The builder is blocked:\n\nNo database.', 'STATUS: BLOCKED\n\n### Live data request\n1. q\n'), why('The gate failed in round 3, the last allowed round.'), why('Review rounds exhausted. Outstanding'),
     why('The branch conflicts with main in: a.py'), why('The gate failed after syncing with main.'), OW.data.escalationCause('ESCALATE\n\n## Why\nRisky.\n\n## For the human\nLook.\n', null), why('???'), OW.data.escalationCause(null, null)]
@@ -870,7 +892,7 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
     async list(url) { return D.listing(built(), url) } } })
   const moves = {}, events = {}, views = {}, kinds = new Set(); let ok = true, most = 0, sum = 0, polls = 0, problems = new Set(), crewed = true
   world = null
-  for (clock = 0; clock <= 780; clock += 0.5) {
+  for (clock = 0; clock <= 840; clock += 0.5) {
     r = await demo.poll(); ok = ok && r.ok
     world = OW.state.place(r.snapshot, world)
     const live = r.snapshot.jobs.filter((x) => x.live).length
@@ -934,11 +956,27 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
   const git = view('git-handoff', 'handoff')
   check('git mode: no PR, so the job waits on the calm pad for a person to open one and merge it',
     git.pr === null && git.flag === 'ready for PR' && git.hint[0] === 'open a PR from ' + git.branch + ' and merge it' && walked('git-handoff').slice(-2).join() === 'handoff,merged' && git.cause === null)
+  const heldJob = view('spec-held', 'needs-decision')
+  check('a spec held for a decision: no round yet and nothing escalated; sent back, held again, then approved and built in round one',
+    heldJob.flag === 'decision needed' && heldJob.district === 'blueprint' && heldJob.round === 0 && !heldJob.live && heldJob.cause === null
+    && same(walked('spec-held').slice(0, 5), ['spec', 'needs-decision', 'spec', 'needs-decision', 'build']) && walked('spec-held').filter((x) => x === 'needs-human').length === 0
+    && same(of('spec-held', 'new-round').map((e) => e.round), [1]) && view('spec-held', 'merged').round === 1, walked('spec-held'))
+  {
+    const sc = scripts['spec-held'], files = (step) => D.build(0, sc.start + sc.begins[step] + 1).files
+    const has = (step, name) => files(step).has('jobs/' + sc.id + '/' + name)
+    check('the held spec is there to read while the job waits, and gone while the spec writer revises it',
+      has(2, 'spec.md') && !has(3, 'spec.md') && has(4, 'spec.md') && !has(4, 'build.md') && !has(4, 'decision.md') && !has(4, 'round-1/checks.md'))
+  }
   // The debug panel's hold on the demo: a forced job reads like any other change.
   const held = D.build(0, 300)
   const some = held.folders.find((f) => JSON.parse(held.files.get('jobs/' + f + '/job.json')).stage === 'build') || held.folders[held.folders.length - 1]
   D.force(held, some, { stage: 'needs-human', cause: 'merge-failed' }, 300)
   const forcedJob = JSON.parse(held.files.get('jobs/' + some + '/job.json'))
+  const early = D.build(0, 5), first = early.folders[0]
+  D.force(early, first, { stage: 'needs-decision' }, 5)
+  const parkedJob = JSON.parse(early.files.get('jobs/' + first + '/job.json'))
+  check('a job forced to needs-decision is held before any round, with no escalation written',
+    parkedJob.stage === 'needs-decision' && parkedJob.round === 0 && parkedJob.ended === null && !early.files.has('jobs/' + first + '/decision.md'), parkedJob)
   check('a forced job is in the stage it was forced to, for the cause it was given', forcedJob.stage === 'needs-human' && forcedJob.round >= 1
     && OW.data.escalationCause(held.files.get('jobs/' + some + '/decision.md'), null).kind === 'merge-failed' && OW.data.escalationCause(D.escalation('nonsense', 1), null).kind === 'unknown')
   const colors = new Set(Object.values(views).flatMap((v) => Object.values(v).map((x) => x.repoColor)))
@@ -1013,7 +1051,14 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
   check('the spec\'s own examples', N.words({ type: 'gate-result', job: '003-x', result: 'PASS' }, jobView) === '003 passed the gate'
     && N.words({ type: 'move', job: '003-x', from: 'review', to: 'needs-human' }, jobView) === '003 needs a human: review rounds exhausted')
   const everyMove = Object.entries(T.transitions).flatMap(([from, tos]) => [...tos, 'merged'].map((to) => N.words({ type: 'move', job: '003-x', from, to }, jobView)))
-  check('a sentence for every move the factory makes, each starting with the job\'s number', everyMove.length > 20 && everyMove.every((x) => typeof x === 'string' && x.startsWith('003 ') || x.startsWith('003: ')) && !everyMove.some((x) => /undefined|null/.test(x)), everyMove)
+  check('a sentence for every move the factory makes, each starting with the job\'s number', everyMove.length > 20 && everyMove.every((x) => typeof x === 'string' && x.startsWith('003 ') || x.startsWith('003: ') || x.startsWith('003\'s ')) && !everyMove.some((x) => /undefined|null/.test(x)), everyMove)
+  check('a spec held for a decision: waiting, approved, sent back or rejected, in plain words',
+    N.words({ type: 'move', job: '003-x', from: 'spec', to: 'needs-decision' }, jobView) === '003 waits for your decision on its spec'
+    && N.words({ type: 'move', job: '003-x', from: 'needs-decision', to: 'build' }, jobView) === '003\'s spec was approved: being built'
+    && N.words({ type: 'move', job: '003-x', from: 'needs-decision', to: 'spec' }, jobView) === '003\'s spec was sent back for revision'
+    && N.words({ type: 'move', job: '003-x', from: 'needs-decision', to: 'rejected' }, jobView) === '003 rejected'
+    && N.words({ type: 'move', job: '003-x', from: 'intake', to: 'spec' }, jobView) === '003 accepted: on to the Drafting Table'
+    && N.words({ type: 'move', job: '003-x', from: 'spec', to: 'build' }, jobView) === '003 is being built')
   check('rework says which round; feedback says so; a hand-off uses the card\'s flag',
     N.words({ type: 'move', job: '003-x', from: 'review', to: 'build' }, jobView) === '003 sent back for changes: round 2' && N.words({ type: 'move', job: '003-x', from: 'gate', to: 'build' }, jobView) === '003 goes back to the bench: round 2'
     && N.words({ type: 'move', job: '003-x', from: 'needs-human', to: 'build' }, jobView) === '003 is back at work, with feedback' && N.words({ type: 'move', job: '003-x', from: 'merging', to: 'handoff' }, jobView) === '003 is ready for PR')
@@ -1027,6 +1072,8 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
   check('what needs no saying is not said: a cost, a new round, a decision the move tells of, a quiet leave',
     ['coin', 'new-round', 'decision', 'leave'].every((type) => N.words({ type, job: '003-x' }, jobView) === null))
   check('only a job that needs a human is urgent', N.urgent({ type: 'move', to: 'needs-human' }) && !N.urgent({ type: 'move', to: 'handoff' }) && !N.urgent({ type: 'gate-result', result: 'FAIL' }))
+  check('a spec held for a decision is not urgent, and the first look doesn\'t count it as needing a human', !N.urgent({ type: 'move', from: 'spec', to: 'needs-decision' })
+    && N.summary({ jobs: [{ num: '004', stage: 'needs-decision', flag: 'decision needed', cause: null }], running: 0 }) === 'Opal Works: 1 job on the island, 0 running')
   io = folder({ 'config.json': '{}' }); put(io, '001-s', 'build', { round: 1 }); put(io, '002-s', 'needs-human', { round: 3 })
   io.files['jobs/002-s/decision.md'] = 'ESCALATE\n\n## Why\nReview rounds exhausted. Outstanding\n'
   r = await io.store.poll()
