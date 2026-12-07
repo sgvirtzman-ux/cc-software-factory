@@ -359,7 +359,7 @@ const COLUMNS = [
   { label: 'Build', who: 'builder · gate', stages: ['build', 'gate'] },
   { label: 'Review', who: 'routed reviewers', stages: ['review'] },
   { label: 'Approve', who: 'approver · merge', stages: ['approve', 'merging'] },
-  { label: 'Needs human', who: 'you', stages: ['needs-human', 'handoff'], cls: 'human' },
+  { label: 'Needs human', who: 'you', stages: ['needs-decision', 'needs-human', 'handoff'], cls: 'human' },
   { label: 'Done', who: 'merged · delivered · rejected', stages: ['merged', 'delivered', 'rejected'], cls: 'merged-col' },
 ]
 const STAGES = new Set(COLUMNS.flatMap((c) => c.stages))
@@ -488,12 +488,13 @@ function links(job) {
 
 function card(job, rounds, compact) {
   const live = LIVE.has(job.stage)
-  const human = job.stage === 'needs-human' || job.stage === 'handoff'
+  const human = job.stage === 'needs-decision' || job.stage === 'needs-human' || job.stage === 'handoff'
   const done = DONE.has(job.stage)
   const kind = job.deliverable || 'code'
   const [num, ...slug] = job.id.split('-')
   const flag = job.stage === 'handoff'
       ? `<span class="flag">${kind === 'files' ? 'ready for handoff' : kind === 'both' ? 'ready for PR + handoff' : 'ready for PR'}</span>`
+    : job.stage === 'needs-decision' ? '<span class="flag">decision needed</span>'
     : human ? '<span class="flag">your call</span>'
     : job.stage === 'needs-info' ? '<span class="flag wait">asked author</span>'
     : job.stage === 'rejected' ? '<span class="flag wait">rejected</span>' : ''
@@ -523,7 +524,8 @@ function card(job, rounds, compact) {
       <div class="links">${links(job)}</div>
       ${compact ? '' : `${rounds.length ? `<div class="rounds">${rounds.join('')}</div>` : ''}
       <div class="meta">${meta}</div>`}
-      ${human ? `<div class="hint">${job.stage === 'handoff' && kind === 'files' ? 'run the files on the ticket, then close it<br>'
+      ${job.stage === 'needs-decision' ? '<div class="hint">approve the spec or send it back<br>/factory &lt;anything&gt;</div>'
+        : human ? `<div class="hint">${job.stage === 'handoff' && kind === 'files' ? 'run the files on the ticket, then close it<br>'
         : job.stage === 'handoff' && kind === 'both' ? `run the files, then merge ${job.pr ? `PR #${job.pr}` : esc(job.branch)}<br>`
         : job.stage === 'handoff' ? `open a PR from ${esc(job.branch)} and merge it<br>`
         : job.pr ? `merge PR #${job.pr} to approve<br>` : ''}or give feedback: /factory &lt;anything&gt;</div>` : ''}

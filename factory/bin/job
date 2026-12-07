@@ -36,6 +36,14 @@ Usage:
                                  With Jira's tracker.subtasks, intake → spec opens the sub-task the
                                  job is tracked on from then on (and files the other repos' parts
                                  as sub-tasks of the same issue)
+  job advance <job> needs-decision
+                                 spec → needs-decision, when config.json `spec_hold` is on and spec.md
+                                 has a `## Decisions needed` section: the job waits, before any
+                                 build, for you to approve the spec or send it back
+  job approve-spec <job>         needs-decision → build: your approval of the held spec.md, recorded
+                                 with the file's sha256
+  job spec-approval <job>        the line the approver's prompt carries: whether that approval still
+                                 covers spec.md (valid, stale or none)
   job advance <job> needs-human --reviewer-failed
                                  review → needs-human when a reviewer has no valid review file after
                                  its one respawn; the escalation names each one. Refused when every
@@ -48,10 +56,13 @@ Usage:
                                  a job with deliverable files puts them on the ticket and hands off
   job merged <job>               mark a handed-off job merged by hand (a squash merge git can't see)
   job delivered <job>            mark a handed-off files job done by hand (its files have run)
-  job feedback <job>             needs-human or handoff → build, with your feedback (stdin) as feedback-<k>.md
+  job feedback <job>             needs-human or handoff → build, with your feedback (stdin) as feedback-<k>.md;
+                                 needs-decision → spec, for the spec writer to revise the held spec
+                                 (spec.md is kept as spec-<m>.md)
   job feedback <job> --from-issue
                                  the same, with the ticket's comments since the factory's last one
-  job reject <job>               needs-info, needs-human or handoff → rejected, with your reason (stdin)
+  job reject <job>               needs-info, needs-decision, needs-human or handoff → rejected, with
+                                 your reason (stdin)
   job agents <job> <json>        record the routed agent set (called by factory/bin/route)
   job sync <job>                 refresh reviews, gate and cost from the job's files
   job summary [<job>...]         table of jobs: issue, stage, PR, cost, time
@@ -68,6 +79,7 @@ Usage:
 id means its latest job: a reopened issue has one job per time it was built.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -105,7 +117,8 @@ FACTORY = ROOT / "factory"
 JOBS = FACTORY / "jobs"
 BIN = FACTORY / "bin"
 CONFIG = json.loads((FACTORY / "config.json").read_text(encoding="utf-8"))
-LABELS = {"handoff": "factory:ready-for-pr", "files_ready": "factory:ready-to-run", **CONFIG["labels"]}
+LABELS = {"handoff": "factory:ready-for-pr", "files_ready": "factory:ready-to-run",
+          "needs_decision": "factory:needs-decision", **CONFIG["labels"]}
 
 sys.path.insert(0, str(FACTORY / "lib"))
 import codehost as codehosts  # noqa: E402
@@ -117,7 +130,8 @@ import workspace  # noqa: E402
 TRANSITIONS = {
     "intake": {"needs-info", "rejected", "spec"},
     "needs-info": {"intake", "rejected"},
-    "spec": {"build"},
+    "spec": {"build", "needs-decision"},
+    "needs-decision": {"build", "spec", "rejected"},
     "build": {"gate", "needs-human"},
     "gate": {"review", "build", "needs-human"},
     "review": {"approve", "build", "needs-human"},
@@ -131,7 +145,7 @@ TERMINAL = {"merged", "rejected", "delivered"}
 # Any unfinished job can move to merged once its work is merged, whether the
 # factory merged it, the team merged a handed-off branch, or a person merged
 # it mid-round.
-WAITING = {"needs-info", "needs-human", "handoff"}
+WAITING = {"needs-info", "needs-decision", "needs-human", "handoff"}
 # A job that's done with its ticket: its work reached the team (merged,
 # delivered), or it was rejected. When the ticket is reopened after that, the
 # reopen is a new job for the same issue (reopen_of names this one): the old
@@ -213,7 +227,8 @@ def waiting_labels(stage, job):
     if stage == "handoff":
         return ([LABELS["handoff"]] if deliverables.has_code(job) else []) + \
                ([LABELS["files_ready"]] if deliverables.has_files(job) else [])
-    return [{"needs-info": LABELS["needs_info"], "needs-human": LABELS["needs_human"]}[stage]]
+    return [{"needs-info": LABELS["needs_info"], "needs-decision": LABELS["needs_decision"],
+             "needs-human": LABELS["needs_human"]}[stage]]
 
 
 def operator():
@@ -762,6 +777,26 @@ def spec_title(job):
     return line[2:].strip() if line and line.startswith("# ") else job["title"]
 
 
+def spec_hold():
+    """config.json `spec_hold`: whether a spec that lists decisions waits for the operator before any build."""
+    hold = CONFIG.get("spec_hold", False)
+    if not isinstance(hold, bool):
+        die(f"config.json spec_hold must be true or false, not {json.dumps(hold)}")
+    return hold
+
+
+def spec_decisions(job):
+    """The body of spec.md's `## Decisions needed`, the product decisions the spec writer listed; None without any."""
+    spec = job_dir(job["id"]) / "spec.md"
+    return (section(spec, "Decisions needed") or None) if spec.exists() else None
+
+
+def spec_sha256(job):
+    """The sha256 of spec.md as it is now, or None when there's no spec.md."""
+    spec = job_dir(job["id"]) / "spec.md"
+    return hashlib.sha256(spec.read_bytes()).hexdigest() if spec.exists() else None
+
+
 def brief(path, extra=()):
     """The part of an agent's file that goes on a ticket or PR: its `## Summary`
     bullets and whichever `extra` sections it has. The rest (why, acceptance
@@ -1065,7 +1100,7 @@ def next_round(job):
     job["reviews"] = {}
 
 
-def advance(job, stage, force=False, reviewer_failed=False):
+def advance(job, stage, force=False, reviewer_failed=False, approve_spec=False):
     old = job["stage"]
     require(not reviewer_failed or (old, stage) == ("review", "needs-human"),
             f"--reviewer-failed is only for review → needs-human, not {old} → {stage}")
@@ -1084,7 +1119,7 @@ def advance(job, stage, force=False, reviewer_failed=False):
         require(force or h.is_merged(job),
                 "the PR isn't merged" if h.kind == "github" else
                 f"{job['branch']} isn't on origin/{base(job)} yet (for a squash merge, use `job merged`)")
-        if old in {"needs-human", "handoff"}:
+        if old in {"needs-decision", "needs-human", "handoff"}:
             tracker().remove_labels(track(job), waiting_labels(old, job))
         how = h.merged_how(job) if (job["pr"] or h.kind == "git") else "Marked merged by hand."
         # The merge stands either way; a tracker hiccup is only a warning.
@@ -1173,9 +1208,47 @@ def advance(job, stage, force=False, reviewer_failed=False):
         write_issue_md(job)
         tracker().remove_labels(job["issue"], [LABELS["needs_info"]])
 
+    elif old == "spec" and stage == "needs-decision":  # the spec hold: the operator decides before any build
+        require(spec_hold(), "spec_hold is off")
+        require((d / "spec.md").exists(), "spec.md doesn't exist")
+        decisions = spec_decisions(job)
+        require(decisions, "spec.md lists no decisions; advance to build")
+        # The label first: on GitHub it has to exist, and a move that stops there has said nothing on the ticket yet.
+        tracker().add_label(track(job), LABELS["needs_decision"])
+        tracker().comment(track(job), "### Factory: the spec needs your decision\n\n"
+                          f"{decisions}\n\n"
+                          "Nothing is built yet. This job waits until the factory's operator approves the spec or "
+                          "sends it back with feedback, through `/factory`. Comments on this ticket don't approve it.")
+
     elif old == "spec":
         require((d / "spec.md").exists(), "spec.md doesn't exist")
+        require(not (spec_hold() and spec_decisions(job)),
+                f"spec.md lists decisions for the operator; run factory/bin/job advance {job['id']} needs-decision")
         next_round(job)
+
+    elif old == "needs-decision" and stage == "build":  # the operator approved the held spec
+        require(approve_spec, "use `job approve-spec` to approve a held spec")
+        require_slot(job["id"])
+        sha = spec_sha256(job)
+        require(sha, "spec.md doesn't exist")
+        by = operator()["name"]
+        # The approval covers spec.md as it is now: `job spec-approval` calls it stale once the file changes.
+        job["spec_approval"] = {"by": by, "at": now(), "sha256": sha}
+        tracker().remove_labels(track(job), [LABELS["needs_decision"]])
+        tracker().comment(track(job), f"### Factory: spec approved\n\n@{by} approved the spec "
+                                      f"(spec.md, sha256 `{sha[:12]}`). The factory builds it now.")
+        next_round(job)
+
+    elif old == "needs-decision":  # → spec, with feedback: the spec writer writes a new spec.md
+        spec = d / "spec.md"
+        newest = max(d.glob("feedback-*.md"), key=lambda p: p.stat().st_mtime, default=None)
+        require(newest and spec.exists() and newest.stat().st_mtime > spec.stat().st_mtime,
+                "use `job feedback` to send a held spec back to the spec writer")
+        require_slot(job["id"])
+        event_note(job, feedback=newest.name)
+        tracker().remove_labels(track(job), [LABELS["needs_decision"]])
+        # The version the operator saw is kept; with no spec.md, the job can't go on until a new one is written.
+        spec.rename(d / f"spec-{len(list(d.glob('spec-*.md'))) + 1}.md")
 
     elif old == "build" and stage == "gate":
         status = first_line(d / "build.md")
@@ -1612,6 +1685,8 @@ def cmd_queue():
                 replied_rows.append(("resume", n, j["id"], j["stage"], "author replied"))
             else:
                 other_rows.append(("wait", n, j["id"], j["stage"], "waiting for the author"))
+        elif j["stage"] == "needs-decision":
+            other_rows.append(("wait", n, j["id"], j["stage"], "approve the spec or send it back with /factory"))
         elif j["stage"] == "needs-human":
             other_rows.append(("wait", n, j["id"], j["stage"], f"merge PR #{j['pr']}, or give feedback"
                                if j["pr"] else "give feedback"))
@@ -1802,8 +1877,11 @@ def issue_feedback(job):
 
 
 def cmd_feedback(job, text, from_issue=False):
-    if job["stage"] not in {"needs-human", "handoff"}:
-        die(f"{job['id']} is in {job['stage']}, not needs-human or handoff")
+    if job["stage"] not in {"needs-decision", "needs-human", "handoff"}:
+        die(f"{job['id']} is in {job['stage']}, not needs-decision, needs-human or handoff")
+    held = job["stage"] == "needs-decision"  # a held spec goes back to the spec writer, who needs a slot
+    if held:
+        require_slot(job["id"])
     left_out = []
     if from_issue:
         text, left_out = issue_feedback(job)
@@ -1814,22 +1892,42 @@ def cmd_feedback(job, text, from_issue=False):
         die("no feedback on stdin")
     d = job_dir(job["id"])
     k = len(list(d.glob("feedback-*.md"))) + 1
-    when = ("after the job escalated" if job["stage"] == "needs-human"
+    when = ("after the spec was held for a decision" if held
+            else "after the job escalated" if job["stage"] == "needs-human"
             else "after the files were handed off" if deliverables.kind(job) == "files"
             else "after the branch was handed off")
     title = f"# Feedback {k} (from the ticket)" if from_issue else f"# Feedback {k}"
     who = f"Pulled from {track_ref(job)} by" if from_issue else "From"
     (d / f"feedback-{k}.md").write_text(f"{title}\n\n{who} @{operator()['name']} {when}.\n\n{text.strip()}\n", encoding="utf-8")
-    save(advance(sync(job), "build"))
-    print(f"{job['id']}: feedback-{k}.md, round {job['round']}")
+    save(advance(sync(job), "spec" if held else "build"))
+    print(f"{job['id']}: feedback-{k}.md, " + ("back to the spec writer" if held else f"round {job['round']}"))
     if left_out:
         print(f"job: warning: {job['id']}: left out comments from {', '.join(sorted(set(left_out)))}: not the issue's "
               "author, the operator or in tracker.trusted_commenters", file=sys.stderr)
 
 
+def cmd_approve_spec(job):
+    if job["stage"] != "needs-decision":
+        die(f"{job['id']} is in {job['stage']}, not needs-decision")
+    save(advance(sync(job), "build", approve_spec=True))
+    print(f"{job['id']}: spec approved, build (round {job['round']})")
+
+
+def cmd_spec_approval(job):
+    """The approver's line on the operator's approval of a held spec: valid while spec.md is the file they approved."""
+    approval = job.get("spec_approval")
+    if not approval:
+        print("Spec approval: none.")
+    elif spec_sha256(job) == approval["sha256"]:
+        print(f"Spec approval: valid. @{approval['by']} approved spec.md (sha256 {approval['sha256'][:12]}) "
+              f"at {approval['at']}; its Decisions needed are settled.")
+    else:
+        print(f"Spec approval: stale. spec.md changed after @{approval['by']} approved it at {approval['at']}.")
+
+
 def cmd_reject(job, text):
     if job["stage"] not in WAITING:
-        die(f"{job['id']} is in {job['stage']}, not needs-info, needs-human or handoff")
+        die(f"{job['id']} is in {job['stage']}, not needs-info, needs-decision, needs-human or handoff")
     if not text.strip():
         die("no reason on stdin")
     (job_dir(job["id"]) / "rejection.md").write_text(f"REJECTED\n\nBy @{operator()['name']} while the job was {job['stage']}.\n\n{text.strip()}\n", encoding="utf-8")
@@ -2005,6 +2103,10 @@ def main(argv):
             cmd_feedback(resolve(args[0]), "", from_issue=True)
         elif cmd == "feedback" and len(args) == 1:
             cmd_feedback(resolve(args[0]), sys.stdin.read())
+        elif cmd == "approve-spec" and len(args) == 1:
+            cmd_approve_spec(resolve(args[0]))
+        elif cmd == "spec-approval" and len(args) == 1:
+            cmd_spec_approval(resolve(args[0]))
         elif cmd == "reject" and len(args) == 1:
             cmd_reject(resolve(args[0]), sys.stdin.read())
         elif cmd == "agents" and len(args) == 2:

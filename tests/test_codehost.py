@@ -1,7 +1,10 @@
 """Code hosts, end to end. Git mode with Jira: a local bare repo is the host and a
 teammate's clone merges (no-ff, rebase, squash). GitHub mode with a fake `gh`:
-the factory opens, escalates and merges the PR, and waits for a merge queue."""
-import json, os, signal, subprocess, sys, time
+the factory opens, escalates and merges the PR, and waits for a merge queue. The
+spec hold (config.json `spec_hold`), also in GitHub mode: a spec that lists
+product decisions parks before any build until the operator approves it or
+sends it back."""
+import hashlib, json, os, re, signal, subprocess, sys, time
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from support import FAKE_BIN, LIB, Checks, minimal_path, workdir
@@ -459,5 +462,225 @@ check("fresh round: job merge syncs, gates, pushes and submits the PR again, on 
       and header_commit(g.dir(j29) / "round-2" / "merge-checks.md") == s["pushed_head"]
       and [c[-1] for c in merge_calls(s["pr"])][1:] == [s["pushed_head"]] and len(merge_calls(s["pr"])) == 2
       and gh_pr(j29)["queued"] is True, (s["stage"], s.get("merge_submitted"), merge_calls(s["pr"]), r.stdout, r.stderr))
+
+# ================= the spec hold (config.json spec_hold), GitHub mode =================
+# Off by default. On, a spec that lists product decisions under `## Decisions needed` parks in
+# needs-decision before any build, until the operator approves it (`job approve-spec`) or sends it
+# back to the spec writer (`job feedback`).
+print("--- the spec hold")
+DECISION = "1. **Price.** Assumed: free. If different: add a paywall."
+ROUTINE = "# Export\n\n> Issue: x\n\n## Requirements\n1. Add it.\n\n## Assumptions\n- CSV, since the page already has one.\n"
+FLAGGED = ROUTINE + f"\n## Decisions needed\n{DECISION}\n"
+NEEDS_DECISION = "factory:needs-decision"
+hdir = workdir("fake-gh-hold"); hstate = hdir / "gh_state.json"; hlog = hdir / "gh_log.jsonl"
+hstate.write_text(json.dumps({"issues": {str(n): {"title": t, "body": "b", "author": "alice", "labels": ["factory"],
+    "state": "OPEN", "comments": []} for n, t in ((41, "Held, then approved"), (42, "Second in line"), (43, "Routine"),
+                                                    (44, "Sent back"), (45, "Rejected while held"), (46, "Merged by hand"),
+                                                    (47, "Hold off"), (48, "Bad config"))}}))
+hlog.write_text("")
+def hold_cfg(cfg):
+    gh_cfg(cfg); cfg["spec_hold"] = True; cfg["concurrency"] = 1
+h = Factory("spec-hold", hold_cfg, {"PATH": f"{FAKE_BIN}{os.pathsep}{os.environ['PATH']}", "FAKE_GH_STATE": str(hstate), "FAKE_GH_LOG": str(hlog)})
+def set_config(**keys):
+    """Rewrite the factory's config.json: every `job` run reads it afresh. None drops a key."""
+    h.cfg = {k: v for k, v in {**h.cfg, **keys}.items() if v is not None}
+    (h.repo / "factory/config.json").write_text(json.dumps(h.cfg, indent=2))
+def to_spec(issue, spec):
+    """create → intake ACCEPT → spec, with the spec writer's spec.md in place."""
+    jid = h.job("create", issue).stdout.strip()
+    (h.dir(jid) / "intake.md").write_text("DECISION: ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: no\n\n## Summary\n- ok\n\n## Scope\nDo it.\n")
+    h.bin("route", jid); h.job("advance", jid, "spec")
+    (h.dir(jid) / "spec.md").write_text(spec)
+    return jid
+hcalls = lambda: [json.loads(l) for l in hlog.read_text().splitlines()]
+hissue = lambda n: json.loads(hstate.read_text())["issues"][str(n)]
+last_comment = lambda n: hissue(n)["comments"][-1]["body"]
+label_calls = lambda n: [c[3:] for c in hcalls() if c[:3] == ["issue", "edit", str(n)]]
+held_row = lambda n, jid: f"wait\t{n}\t{jid}\tneeds-decision\tapprove the spec or send it back with /factory"
+spec_sha = lambda jid: hashlib.sha256((h.dir(jid) / "spec.md").read_bytes()).hexdigest()
+stage_lines = lambda jid: [(e["from"], e["to"], e.get("feedback")) for e in
+                           map(json.loads, (h.dir(jid) / "events.jsonl").read_text().splitlines()) if e["event"] == "stage"]
+
+# ---- A flagged spec parks, and a parked job holds no slot (concurrency 1).
+j41 = to_spec("41", FLAGGED)
+r = h.job("advance", j41, "build", ok=False)
+check("hold on, flagged spec: build refuses and points at needs-decision",
+      r.returncode != 0 and f"advance {j41} needs-decision" in r.stderr and h.state(j41)["stage"] == "spec"
+      and not (h.dir(j41) / "round-1").exists(), r.stderr)
+r = h.job("advance", j41, "needs-decision")
+s = h.state(j41)
+check("hold on, flagged spec: parks in needs-decision, no round started, no approval on record",
+      r.stdout == f"{j41}: needs-decision (round 0)\n" and s["stage"] == "needs-decision" and s["round"] == 0 and s["ended"]
+      and not (h.dir(j41) / "round-1").exists() and "spec_approval" not in s, (r.stdout, s))
+body = last_comment(41)
+check("parked: the ticket gets the decisions verbatim, and is told its comments don't approve the spec",
+      body.startswith(f"<!-- factory -->\n### Factory: the spec needs your decision\n\n{DECISION}\n\n")
+      and "approves the spec or sends it back" in body and "`/factory`" in body
+      and "Comments on this ticket don't approve it" in body and "CSV, since" not in body, body)
+check("parked: the ticket is labeled factory:needs-decision", label_calls(41) == [["--add-label", NEEDS_DECISION]]
+      and NEEDS_DECISION in hissue(41)["labels"], label_calls(41))
+r = h.job("queue")
+check("parked: queue shows a wait row, never resume or hold", held_row(41, j41) in r.stdout.splitlines()
+      and "resume\t41\t" not in r.stdout and "hold\t41\t" not in r.stdout, r.stdout)
+r1, r2 = h.job("advance", j41, "build", ok=False), h.job("advance", j41, "spec", ok=False)
+check("parked: plain advance refuses both ways out, naming approve-spec and job feedback",
+      r1.returncode != 0 and "approve-spec" in r1.stderr and r2.returncode != 0 and "job feedback" in r2.stderr
+      and h.state(j41)["stage"] == "needs-decision", (r1.stderr, r2.stderr))
+j42 = h.job("create", "42", ok=False).stdout.strip()
+check("slots: a parked job holds none, so a second issue starts at concurrency 1",
+      j42 and h.state(j42)["stage"] == "intake", j42)
+r1, r2 = h.job("approve-spec", j41, ok=False), h.job("feedback", j41, stdin="Make it paid.\n", ok=False)
+s = h.state(j41)
+check("slots: with the slot taken, approve-spec and feedback refuse and the job stays parked, untouched",
+      all(r.returncode != 0 and f"concurrency 1 reached; running: {j42}" in r.stderr for r in (r1, r2))
+      and s["stage"] == "needs-decision" and "spec_approval" not in s and (h.dir(j41) / "spec.md").exists()
+      and not list(h.dir(j41).glob("feedback-*.md")) and not list(h.dir(j41).glob("spec-*.md"))
+      and NEEDS_DECISION in hissue(41)["labels"], (r1.stderr, r2.stderr, s))
+r = h.job("queue")
+check("slots: a fresh job queue still shows the parked job as wait, and the running one as resume",
+      held_row(41, j41) in r.stdout.splitlines() and f"resume\t42\t{j42}\tintake" in r.stdout, r.stdout)
+(h.dir(j42) / "intake.md").write_text("DECISION: REJECT\nRISK: low\nSURFACES: none\nRESCOPED: no\n\n## Summary\n- no\n")
+h.job("advance", j42, "rejected")  # the slot frees
+
+# ---- Approving: only `job approve-spec`, which records who approved which spec.md.
+r = h.job("approve-spec", j41)
+s, sha = h.state(j41), spec_sha(j41)
+check("approve-spec, once a slot is free: build, round 1", r.stdout == f"{j41}: spec approved, build (round 1)\n"
+      and s["stage"] == "build" and s["round"] == 1 and s["ended"] is None and (h.dir(j41) / "round-1").is_dir(), (r.stdout, s))
+a = s.get("spec_approval") or {}
+check("approve-spec: job.json records the operator, the time and spec.md's sha256",
+      set(a) == {"by", "at", "sha256"} and a["by"] == "operator" and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", a["at"])
+      and re.fullmatch(r"[0-9a-f]{64}", a["sha256"]) and a["sha256"] == sha, a)
+body = last_comment(41)
+check("approve-spec: the label comes off, and the ticket says who approved which spec",
+      label_calls(41)[-1] == ["--remove-label", NEEDS_DECISION] and NEEDS_DECISION not in hissue(41)["labels"]
+      and body.startswith("<!-- factory -->\n### Factory: spec approved") and "@operator" in body and sha[:12] in body
+      and sha[:13] not in body, (label_calls(41), body))
+r = h.job("approve-spec", j41, ok=False)
+check("approve-spec refuses a job that isn't held", r.returncode != 0 and "is in build, not needs-decision" in r.stderr, r.stderr)
+
+# ---- The approver's line: the approval counts only while spec.md is the file that was approved.
+saved = (h.dir(j41) / "job.json").read_bytes()
+r = h.job("spec-approval", j41)
+check("spec-approval: valid right after approve-spec", r.stdout ==
+      f"Spec approval: valid. @operator approved spec.md (sha256 {sha[:12]}) at {a['at']}; its Decisions needed are settled.\n", r.stdout)
+with (h.dir(j41) / "spec.md").open("a") as spec:
+    spec.write("\n2. **Refunds.** Assumed: none.\n")
+r1 = h.job("spec-approval", j41)
+(h.dir(j41) / "spec.md").rename(h.dir(j41) / "spec.md.gone")
+r2 = h.job("spec-approval", j41)
+(h.dir(j41) / "spec.md.gone").rename(h.dir(j41) / "spec.md")
+stale = f"Spec approval: stale. spec.md changed after @operator approved it at {a['at']}.\n"
+check("spec-approval: stale once spec.md changes, or is gone", r1.stdout == stale and r2.stdout == stale, (r1.stdout, r2.stdout))
+check("spec-approval: exits 0 and leaves job.json as it was", r.returncode == r1.returncode == r2.returncode == 0
+      and (h.dir(j41) / "job.json").read_bytes() == saved)
+
+# ---- A routine spec goes straight to build, as with the hold off. An empty section is routine too.
+set_config(concurrency=50)
+j43 = to_spec("43", ROUTINE)
+r = h.job("advance", j43, "needs-decision", ok=False)
+check("hold on, routine spec: needs-decision refuses, saying spec.md lists no decisions",
+      r.returncode != 0 and "spec.md lists no decisions; advance to build" in r.stderr and h.state(j43)["stage"] == "spec", r.stderr)
+(h.dir(j43) / "spec.md").write_text(ROUTINE + "\n## Decisions needed\n\n## Out of scope\nNothing.\n")
+r1 = h.job("advance", j43, "needs-decision", ok=False)
+r = h.job("advance", j43, "build")
+s = h.state(j43)
+check("hold on, routine spec: build, round 1, exactly as with the hold off; nothing on the ticket",
+      r1.returncode != 0 and r.stdout == f"{j43}: build (round 1)\n" and s["stage"] == "build" and s["round"] == 1
+      and (h.dir(j43) / "round-1").is_dir() and "spec_approval" not in s and not label_calls(43)
+      and "needs your decision" not in last_comment(43), (r.stdout, s, label_calls(43)))
+r = h.job("spec-approval", j43)
+check("spec-approval: none for a job that was never held", r.returncode == 0 and r.stdout == "Spec approval: none.\n", r.stdout)
+
+# ---- Sending a held spec back: `job feedback`, by hand or from the ticket. Never an approval.
+j44 = to_spec("44", FLAGGED)
+h.job("advance", j44, "needs-decision")
+d44, parked = h.dir(j44), (h.dir(j44) / "spec.md").read_text()
+r = h.job("feedback", j44, stdin="Make it paid.\n")
+s, fb = h.state(j44), (d44 / "feedback-1.md").read_text()
+check("send back: feedback-1.md with the operator's words, back to the spec writer",
+      r.stdout == f"{j44}: feedback-1.md, back to the spec writer\n" and fb.startswith("# Feedback 1\n\nFrom @operator after the spec was held for a decision.")
+      and "Make it paid." in fb and s["stage"] == "spec" and s["round"] == 0 and s["ended"] is None
+      and not (d44 / "round-1").exists(), (r.stdout, fb, s))
+check("send back: the spec the operator saw is kept as spec-1.md, spec.md is gone, the label comes off",
+      (d44 / "spec-1.md").read_text() == parked and not (d44 / "spec.md").exists()
+      and label_calls(44)[-1] == ["--remove-label", NEEDS_DECISION] and NEEDS_DECISION not in hissue(44)["labels"], label_calls(44))
+check("send back: the event log names the feedback file on the move back to spec",
+      stage_lines(j44)[-2:] == [("spec", "needs-decision", None), ("needs-decision", "spec", "feedback-1.md")], stage_lines(j44))
+r, q = h.job("advance", j44, "build", ok=False), h.job("queue")
+check("sent back: the job resumes at spec, and can't build until a new spec.md is written",
+      r.returncode != 0 and "spec.md doesn't exist" in r.stderr and f"resume\t44\t{j44}\tspec" in q.stdout, (r.stderr, q.stdout))
+(d44 / "spec.md").write_text(FLAGGED.replace("Assumed: free", "Assumed: paid, 5 a month"))  # revised, and still asks
+r = h.job("advance", j44, "build", ok=False)
+h.job("advance", j44, "needs-decision")
+check("a revised spec that still lists decisions parks again, with the new decisions on the ticket",
+      r.returncode != 0 and f"advance {j44} needs-decision" in r.stderr and h.state(j44)["stage"] == "needs-decision"
+      and "Assumed: paid, 5 a month" in last_comment(44) and NEEDS_DECISION in hissue(44)["labels"], (r.stderr, last_comment(44)))
+r = h.job("advance", j44, "spec", ok=False)
+check("parked again: plain advance to spec refuses without new feedback", r.returncode != 0 and "job feedback" in r.stderr
+      and h.state(j44)["stage"] == "needs-decision" and (d44 / "spec.md").exists(), r.stderr)
+st = json.loads(hstate.read_text())
+st["issues"]["44"]["comments"].append({"author": {"login": "alice"}, "body": "Approved. Free for now, go ahead.", "createdAt": "2026-11-28T00:00:00Z"})
+hstate.write_text(json.dumps(st))
+r = h.job("queue")
+check("a comment on the ticket never approves a held spec: still a wait row", held_row(44, j44) in r.stdout.splitlines()
+      and h.state(j44)["stage"] == "needs-decision", r.stdout)
+r = h.job("feedback", j44, "--from-issue")
+s, fb = h.state(j44), (d44 / "feedback-2.md").read_text()
+check("send back from the ticket: feedback-2.md quotes the comment, spec-2.md kept, back to spec, no approval",
+      r.stdout == f"{j44}: feedback-2.md, back to the spec writer\n" and fb.startswith("# Feedback 2 (from the ticket)")
+      and "> Approved. Free for now, go ahead." in fb and "after the spec was held for a decision" in fb
+      and "Assumed: paid, 5 a month" in (d44 / "spec-2.md").read_text() and (d44 / "spec-1.md").read_text() == parked
+      and not (d44 / "spec.md").exists() and s["stage"] == "spec" and "spec_approval" not in s, (r.stdout, fb, s))
+(d44 / "spec.md").write_text(ROUTINE)  # the answer is in the requirements now: nothing left to decide
+r = h.job("advance", j44, "build")
+s = h.state(j44)
+check("a routine revision goes to build, round 1, with no approval on record",
+      r.stdout == f"{j44}: build (round 1)\n" and s["stage"] == "build" and s["round"] == 1 and "spec_approval" not in s
+      and h.job("spec-approval", j44).stdout == "Spec approval: none.\n", (r.stdout, s))
+
+# ---- A held job can be rejected, or marked merged by hand, like any waiting job.
+j45 = to_spec("45", FLAGGED)
+h.job("advance", j45, "needs-decision")
+r = h.job("reject", j45, stdin="No.\n")
+check("reject while held: rejected, the queue label and factory:needs-decision both come off, the worktree goes",
+      h.state(j45)["stage"] == "rejected" and label_calls(45)[-1] == ["--remove-label", f"factory,{NEEDS_DECISION}"]
+      and hissue(45)["labels"] == [] and "By @operator while the job was needs-decision." in (h.dir(j45) / "rejection.md").read_text()
+      and last_comment(45).startswith("<!-- factory -->\n### Factory: rejected") and last_comment(45).endswith("No.")
+      and not Path(h.state(j45)["worktree"]).exists(), (h.state(j45)["stage"], label_calls(45), hissue(45)["labels"], last_comment(45)))
+j46 = to_spec("46", FLAGGED)
+h.job("advance", j46, "needs-decision")
+r = h.job("merged", j46)
+check("merged by hand while held: merged, and the label comes off", h.state(j46)["stage"] == "merged"
+      and NEEDS_DECISION not in hissue(46)["labels"], (h.state(j46)["stage"], hissue(46)["labels"], r.stderr))
+r1, r2 = h.job("feedback", j43, stdin="x\n", ok=False), h.job("reject", j43, stdin="x\n", ok=False)
+check("feedback and reject name needs-decision among the stages they take",
+      "not needs-decision, needs-human or handoff" in r1.stderr and "not needs-info, needs-decision, needs-human or handoff" in r2.stderr,
+      (r1.stderr, r2.stderr))
+
+# ---- The hold off (the default): a flagged spec builds as it always did.
+j47, j48 = to_spec("47", FLAGGED), to_spec("48", FLAGGED)
+set_config(spec_hold=False)
+r1 = h.job("advance", j47, "needs-decision", ok=False)
+set_config(spec_hold=None)  # no key at all, as in an install that never heard of it
+r2 = h.job("advance", j47, "needs-decision", ok=False)
+check("hold off (false, or no key): needs-decision refuses, saying spec_hold is off",
+      all(r.returncode != 0 and "spec_hold is off" in r.stderr for r in (r1, r2)) and h.state(j47)["stage"] == "spec", (r1.stderr, r2.stderr))
+r = h.job("advance", j47, "build")
+s = h.state(j47)
+check("hold off, flagged spec: build, round 1, no new job.json key, nothing new on the ticket",
+      r.stdout == f"{j47}: build (round 1)\n" and s["stage"] == "build" and s["round"] == 1 and (h.dir(j47) / "round-1").is_dir()
+      and "spec_approval" not in s and not label_calls(47) and "needs your decision" not in last_comment(47), (r.stdout, s))
+
+# ---- Anything but true or false is an error, not a hold that is silently off.
+set_config(spec_hold="yes")
+r1, r2 = h.job("advance", j48, "build", ok=False), h.job("advance", j48, "needs-decision", ok=False)
+check("a non-boolean spec_hold: both moves out of spec fail with one line naming spec_hold",
+      all(r.returncode != 0 and r.stderr == 'job: config.json spec_hold must be true or false, not "yes"\n' for r in (r1, r2))
+      and h.state(j48)["stage"] == "spec" and not (h.dir(j48) / "round-1").exists(), (r1.stderr, r2.stderr))
+r = h.job("--help")
+check("usage lists approve-spec, spec-approval, and feedback for needs-decision",
+      "job approve-spec <job>" in r.stdout and "job spec-approval <job>" in r.stdout and "job advance <job> needs-decision" in r.stdout
+      and "needs-decision → spec" in r.stdout and "needs-info, needs-decision, needs-human or handoff → rejected" in r.stdout, r.stdout)
 
 check.finish()

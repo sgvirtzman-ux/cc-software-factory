@@ -82,8 +82,23 @@ ESCALATE if any of them fails, or if the change:
 - changes deploy, CI or hosting config;
 - migrates a database schema, sends email, writes production data, or adds a
   dependency;
-- rests on a spec Assumption that is really a product or business decision, such
-  as pricing, public copy about the business, or what is free versus paid.
+- rests on a product or business decision, such as pricing, public copy about
+  the business, or what is free versus paid, whether the spec lists it under
+  `## Assumptions` or under `## Decisions needed`.
+
+Your prompt carries a `Spec approval:` line, which `factory/bin/job
+spec-approval` prints. Where the factory holds specs (`spec_hold` in
+`config.json`), a spec that lists decisions under `## Decisions needed` waits
+for the operator before anything is built, and the line says how that went.
+`Spec approval: valid` means the operator approved this spec.md, and the
+factory has checked that the file is still the one they approved: the items
+under its `## Decisions needed` are settled by the operator and aren't a
+reason to escalate. It settles those items only. A product decision that is
+only under Assumptions, or one the change makes that the spec didn't list,
+still is a reason. `Spec approval: stale` (spec.md changed after the approval)
+and `Spec approval: none` (nobody approved it) settle nothing: every product
+decision the change rests on is a reason to escalate, wherever the spec lists
+it.
 
 A job that delivers files is already a human's call: the team reads and runs
 every script itself. So a script that migrates a schema or changes production

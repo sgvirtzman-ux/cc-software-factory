@@ -1,5 +1,6 @@
 """Jira Cloud tracker, end to end: queue, intake comments, replies, labels, the
-ready → start → merged moves, rejects, new issues, and ADF conversion."""
+ready → start → merged moves, rejects, new issues, ADF conversion, and the
+label and comments of a spec held for the operator's decision (`spec_hold`)."""
 import json, os, shutil, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -229,6 +230,43 @@ run("advance", j8, "needs-info")
 r = run("reject", j8, stdin="Never mind.\n")
 check("reject needs-info job: never started, stays Sprint Ready", I["PROJ-8"]["status"] == "Sprint Ready"
       and "warning" not in r.stderr, (I["PROJ-8"]["status"], r.stderr))
+
+# The spec hold (config.json `spec_hold`): a spec that lists product decisions parks before any build.
+# The ticket gets the decisions and the factory:needs-decision label; approving the spec, or sending it
+# back, takes the label off.
+FLAGGED = "# Spec\n\n## Requirements\n1. Do it.\n\n## Decisions needed\n1. **Price.** Assumed: free. If different: add a paywall.\n"
+cfg["spec_hold"] = True
+(repo / "factory/config.json").write_text(json.dumps(cfg, indent=2))
+d4, d5 = repo / "factory/jobs" / j4, repo / "factory/jobs" / j5
+(d5 / "spec.md").write_text(FLAGGED)
+r = run("advance", j5, "build", ok=False)
+check("spec hold: a spec that lists decisions doesn't go to build", r.returncode != 0 and f"advance {j5} needs-decision" in r.stderr, r.stderr)
+run("advance", j5, "needs-decision")
+c = I["PROJ-5"]["comments"][-1]
+text = tracker.adf_to_text(c["body"])
+check("spec hold: parking labels the ticket and posts the decisions as a factory comment",
+      "factory:needs-decision" in I["PROJ-5"]["labels"] and "Factory: the spec needs your decision" in text
+      and "Assumed: free. If different: add a paywall." in text and "don't approve it" in text
+      and c["properties"] == [{"key": "factory", "value": {"factory": True}}]
+      and json.loads((d5 / "job.json").read_text())["stage"] == "needs-decision", (I["PROJ-5"]["labels"], text))
+r = run("approve-spec", j5)
+s5, text = json.loads((d5 / "job.json").read_text()), tracker.adf_to_text(I["PROJ-5"]["comments"][-1]["body"])
+check("spec hold: approve-spec takes the label off, says who approved on the ticket, and starts round 1",
+      "factory:needs-decision" not in I["PROJ-5"]["labels"] and "factory" in I["PROJ-5"]["labels"]
+      and "Factory: spec approved" in text and "@Factory Bot" in text and s5["spec_approval"]["sha256"][:12] in text
+      and s5["stage"] == "build" and s5["round"] == 1 and s5["spec_approval"]["by"] == "Factory Bot"
+      and r.stdout == f"{j5}: spec approved, build (round 1)\n", (I["PROJ-5"]["labels"], text, s5, r.stdout))
+(d4 / "spec.md").write_text(FLAGGED)
+run("advance", j4, "needs-decision")
+labeled = "factory:needs-decision" in I["PROJ-4"]["labels"]
+r = run("feedback", j4, stdin="Make it paid.\n")
+check("spec hold: sending the spec back takes the label off too, and keeps the spec the operator saw",
+      labeled and "factory:needs-decision" not in I["PROJ-4"]["labels"] and (d4 / "spec-1.md").read_text() == FLAGGED
+      and not (d4 / "spec.md").exists() and json.loads((d4 / "job.json").read_text())["stage"] == "spec"
+      and "From @Factory Bot after the spec was held for a decision." in (d4 / "feedback-1.md").read_text(),
+      (labeled, I["PROJ-4"]["labels"], r.stdout))
+del cfg["spec_hold"]
+(repo / "factory/config.json").write_text(json.dumps(cfg, indent=2))
 
 # Missing credentials fail clearly.
 # Text Windows' default encoding (cp1252) can't hold, through pipes set up the

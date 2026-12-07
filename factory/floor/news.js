@@ -24,8 +24,11 @@
   const MOVES = {
     intake: (e, v, n) => (e.from === 'needs-info' ? `${n}: the author answered` : `${n} is back at intake`),
     'needs-info': (e, v, n) => `${n} has a question for the author`,
-    spec: (e, v, n) => `${n} accepted: on to the ${DISTRICT.get(STAGE.get('spec').district)}`,
+    spec: (e, v, n) => (e.from === 'needs-decision' ? `${n}'s spec was sent back for revision`
+      : `${n} accepted: on to the ${DISTRICT.get(STAGE.get('spec').district)}`),
+    'needs-decision': (e, v, n) => `${n} waits for your decision on its spec`,
     build: (e, v, n) => (e.from === 'spec' ? `${n} is being built`
+      : e.from === 'needs-decision' ? `${n}'s spec was approved: being built`
       : e.from === 'gate' ? `${n} goes back to the bench${round(v)}`
       : e.from === 'review' ? `${n} sent back for changes${round(v)}`
       : e.from === 'needs-human' || e.from === 'handoff' ? `${n} is back at work, with feedback`

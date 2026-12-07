@@ -20,7 +20,7 @@
   const KINDS = ['code', 'files', 'both']
   const RISKS = ['low', 'medium', 'high']
   const DECIDING = new Set(['approve', 'merging', 'needs-human', 'handoff'])
-  const NO_FILES_YET = new Set(['intake', 'needs-info', 'spec', 'rejected'])
+  const NO_FILES_YET = new Set(['intake', 'needs-info', 'spec', 'needs-decision', 'rejected'])
   const DAY_MS = 86400000
   const MAX_ROUNDS = 30
 
@@ -136,6 +136,7 @@
   // The board's card flag and hint, as text.
   function flag(stage, kind) {
     if (stage === 'handoff') return kind === 'files' ? 'ready for handoff' : kind === 'both' ? 'ready for PR + handoff' : 'ready for PR'
+    if (stage === 'needs-decision') return 'decision needed'
     if (stage === 'needs-human') return 'your call'
     if (stage === 'needs-info') return 'asked author'
     if (stage === 'rejected') return 'rejected'
@@ -143,6 +144,7 @@
   }
 
   function hint(job, stage, kind) {
+    if (stage === 'needs-decision') return ['approve the spec or send it back', '/factory <anything>']
     if (stage !== 'needs-human' && stage !== 'handoff') return []
     const first = stage === 'handoff' && kind === 'files' ? 'run the files on the ticket, then close it'
       : stage === 'handoff' && kind === 'both' ? `run the files, then merge ${job.pr ? `PR #${job.pr}` : job.branch}`

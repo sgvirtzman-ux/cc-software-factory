@@ -11,9 +11,9 @@
    wants changes, files and code-and-files jobs, a reopened ticket, an issue
    split across repos, a stage the page doesn't know, each of the five ways a
    job comes to need a human and each way out of that (feedback, a reject, a
-   person's merge), a git-mode hand-off. They play in turn, in a workspace of
-   three repos, each job starting once the one before is a third of the way
-   through its work.
+   person's merge), a git-mode hand-off, a spec held for a person's decision.
+   They play in turn, in a workspace of three repos, each job starting once
+   the one before is a third of the way through its work.
 
    The debug panel can also take hold of the stand-in: force a job to a stage,
    pause the clock or step it, add a job of its own that starts now and plays
@@ -254,7 +254,7 @@
 
   // ---- Taking hold of it (the debug panel) -------------------------------------
 
-  const ROUNDLESS = new Set(['intake', 'needs-info', 'spec', 'rejected'])
+  const ROUNDLESS = new Set(['intake', 'needs-info', 'spec', 'needs-decision', 'rejected'])
 
   // Rewrite one job's files so it is at `stage` (and, in needs-human, there for `cause`), whatever its script says.
   function force(built, id, { stage, cause }, seconds) {

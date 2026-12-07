@@ -377,6 +377,20 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
   `"agent_models": { "builder": { "model": "opus", "effort": "xhigh" }, "intake": { "effort": "high" } }`
   and `"high": { "code": { "model": "opus", "effort": "high" }, "silent-failures": "sonnet" }`
   in `review_routing`. Set it only when the user asks for an effort level.
+- `spec_hold` (optional; left out by default, which means off): `true` makes
+  the factory stop before the build when a spec rests on a product or
+  business decision (pricing, public copy, what is free versus paid). The
+  spec writer lists those under `## Decisions needed` in `spec.md`. With the
+  hold on, such a job waits in `needs-decision`, with the decisions on its
+  ticket and the label `factory:needs-decision`, until the user approves the
+  spec or sends it back with `/factory`; a spec without that section goes
+  straight to the builder. With the hold off, nothing waits, and the approver
+  escalates product decisions after the build as before. The value must be
+  `true` or `false`: anything else is an error. To use another label name,
+  set `needs_decision` under `labels`. On GitHub the label has to exist
+  before the first job is held (see **Labels** below). Add
+  `"spec_hold": true` only when the user wants to settle product decisions
+  before any code is written.
 
 **Jira credentials** (Jira only). The factory talks to Jira's REST API as the
 account that owns an Atlassian API token. Every comment and label change shows
@@ -512,13 +526,14 @@ On GitHub, create them:
 gh label create factory --color 5319E7 --description "Build this with the software factory"
 gh label create factory:needs-info --color FBCA04 --description "The factory asked the author a question"
 gh label create factory:needs-human --color D93F0B --description "The factory needs a human decision on the PR"
+gh label create factory:needs-decision --color FBCA04 --description "The factory needs your decision on a spec before it builds"
 gh label create factory:ready-for-pr --color 0E8A16 --description "The factory's branch is ready for a pull request"
 gh label create factory:ready-to-run --color 1D76DB --description "The factory's scripts are on the issue, ready to review and run"
 ```
 
 `factory:ready-for-pr` is only used in git mode, and for jobs that deliver
 both code and files. `factory:ready-to-run` marks a job whose files wait for
-the team.
+the team. `factory:needs-decision` is only used with `spec_hold` on.
 
 ## 3. Verify
 
@@ -705,7 +720,7 @@ file first; steps 1 and 2 say which file is which.
 session is running, or if `factory/bin/job summary` shows a job mid-stage
 (`intake`, `spec`, `build`, `gate`, `review`, `approve` or `merging`): an
 update mid-job can change the rules a running job follows. Jobs that wait on a
-person (`needs-info`, `needs-human`, `handoff`) are fine. The working tree must
+person (`needs-info`, `needs-decision`, `needs-human`, `handoff`) are fine. The working tree must
 be clean. Stay on the current branch, and never touch `factory/jobs/` or
 `.worktrees/`.
 
