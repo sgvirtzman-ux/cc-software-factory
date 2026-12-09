@@ -74,7 +74,19 @@
         d[side] = merged
       }
     }
-    planned = { geo, doors, pieces }
+    const slides = new Map()
+    for (const p of pieces) {
+      if (p.kind !== 'chute') continue
+      p.slide = slidePoints(p)
+      const key = p.a + '>' + p.b
+      if (!slides.has(key)) slides.set(key, [])
+      const route = slides.get(key)
+      route.push(...(route.length ? p.slide.slice(1) : p.slide))
+    }
+    for (const e of geo.edges.filter(e => e.kind === 'chute')) {
+      slides.set(e.b + '>' + e.a, [...slides.get(e.a + '>' + e.b)].reverse())
+    }
+    planned = { geo, doors, pieces, slides }
     return planned
   }
 
@@ -89,14 +101,41 @@
   }
   const along = (a, b, d) => { const len = Math.hypot(b.x - a.x, b.y - a.y) || 1; const t = clamp(d / len, 0, 1); return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t } }
 
+  // Keep the mouths aligned with the doorways. On open ground a flume banks
+  // from side to side, easing back onto the straight run at either platform.
+  function slidePoints({ from, to, inside, lift, lifts }) {
+    const dx = to.x - from.x, dy = to.y - from.y
+    const length = Math.hypot(dx, dy)
+    const open = inside === null
+    const turns = Math.max(1, Math.round(length / 15))
+    const steps = open ? turns * 32 : 1
+    const points = []
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps
+      const bend = open ? Math.min(2, length * 0.15) * Math.sin(Math.PI * t) ** 2 * Math.sin(2 * Math.PI * turns * t) : 0
+      const z = open ? lifts[0] + (lifts[1] - lifts[0]) * t : lift
+      points.push([from.x + dx * t - dy / (length || 1) * bend,
+        from.y + dy * t + dx / (length || 1) * bend, z + 0.08])
+    }
+    return points
+  }
+
+  function drawSlide(pen, points) {
+    const underside = points.map(([x, y, z]) => [x, y, z - 0.14])
+    pen.line(underside, 11, pen.tone(mix(C.purple, C.steel, 0.62)))
+    pen.line(points, 11, pen.tone(mix(C.purple, C.blue, 0.44)))
+    pen.line(points, 7, pen.tone(mix(C.blue, C.cyan, 0.48)))
+    pen.line(points, 1.5, pen.tone(mix(C.cyan, C.white, 0.48)), [7, 24])
+  }
+
   const PATHS = {
     belt: { bed: mix(C.lifted, C.blue, 0.3), top: mix(C.line, C.blue, 0.26), width: 0.66 },
-    chute: { bed: mix(C.line, C.lifted, 0.3), top: mix(C.charcoal, C.card, 0.6), width: 0.34 },
     // The rescue cart's track: two thin rails, from the hub to wherever a job can get stuck.
     rescue: { rails: mix(C.line, C.lifted, 0.55), width: 0.34 },
   }
 
   function path(pen, piece, a, b, za, zb) {
+    if (piece.slide) return drawSlide(pen, piece.slide)
     const style = PATHS[piece.kind]
     if (!style) return
     if (style.rails) {
@@ -114,6 +153,7 @@
 
   // The part of a path that crosses open ground, with a slope at each end that has a platform.
   function groundPath(pen, piece) {
+    if (piece.slide) return drawSlide(pen, piece.slide)
     const { from, to, lifts } = piece
     const len = Math.hypot(to.x - from.x, to.y - from.y)
     const [ra, rb] = [lifts[0] ? Math.min(RAMP, len / 2) : 0, lifts[1] ? Math.min(RAMP, len / 2) : 0]

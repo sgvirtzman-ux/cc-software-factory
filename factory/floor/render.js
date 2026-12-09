@@ -604,10 +604,12 @@
       if (quay !== -1) names = names.slice(0, quay + 1)
       // No gathering at the quay (less motion, or a merge seen late): the jingle goes with the move itself.
       else if (item.to === 'merged') sound('jingle')
-      const pts = names.map((n) => {
+      const pts = names.flatMap((n, i) => {
+        const slide = OW.scene.plan().slides.get(names[i - 1] + '>' + n)
         const node = geo.nodes.get(n)
         const rail = n.startsWith('rail') && node.z ? node.z : 0
-        return { x: node.x, y: node.y, e: rail ? rail - HANG : cart ? P.CART_DECK : node.z, rail }
+        const stop = { x: node.x, y: node.y, e: rail ? rail - HANG : cart ? P.CART_DECK : node.z, rail }
+        return slide ? [...slide.map(([x, y, z]) => ({ x, y, z, e: 0, rail: 0 })), stop] : [stop]
       })
       if (arriving && item.returning && world.people.some((p) => p.who === 'driver')) {
         // A reopened ticket comes off the return truck, not down the tube.
@@ -740,6 +742,7 @@
       if (s.hold && now >= s.hold.until) { const { item } = s.hold; s.hold = null; go(item, now) }
       const tr = s.transit
       s.carried = null
+      let slideHeight
       if (tr) {
         const f = clamp((now - tr.t0) / tr.ms, 0, 1)
         const d = ease(f) * tr.total
@@ -751,6 +754,7 @@
         s.x = a.x + (b.x - a.x) * t
         s.y = a.y + (b.y - a.y) * t
         s.extra = a.e + (b.e - a.e) * t
+        if (a.z !== undefined && b.z !== undefined) slideHeight = a.z + (b.z - a.z) * t
         // On its way to the quay to merge it stays full size: it shrinks into its case later.
         if (tr.after !== 'merge') s.scale = tr.scale0 + (s.target.scale - tr.scale0) * f
         if (a.rail || b.rail) s.carried = { top: Math.max(a.rail, b.rail), ground: true }
@@ -797,7 +801,7 @@
       }
       const lift = OW.state.liftAt(s.x, s.y)
       s.lift += (lift - s.lift) * (1 - Math.exp(-dt / 90))
-      s.z = s.lift + s.extra
+      s.z = slideHeight ?? (s.lift + s.extra)
       if (s.leaving) {
         s.alpha = Math.max(0, s.alpha - fade)
         if (s.alpha === 0) remove(s)
@@ -1223,7 +1227,13 @@
       const walk = (from, to, color, dash) => {
         const names = OW.motion.route(from, to)
         if (!names) return
-        const pts = names.filter((n) => !n.startsWith('rail')).map(node).map((n) => [n.x, n.y, n.z + 0.03])
+        const pts = names.flatMap((name, i) => {
+          if (name.startsWith('rail')) return []
+          const slide = OW.scene.plan().slides.get(names[i - 1] + '>' + name)
+          if (slide) return slide
+          const n = node(name)
+          return [[n.x, n.y, n.z + 0.03]]
+        })
         pen.line(pts, 2.4, color, dash)
       }
       for (let i = 1; i < line.length; i++) {
