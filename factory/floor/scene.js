@@ -75,15 +75,18 @@
       }
     }
     const slides = new Map()
+    const chuteEdges = geo.edges.filter(e => e.kind === 'chute')
+    const flumes = new Map(chuteEdges.map((e, i) => [e.a, FLUMES[i % FLUMES.length]]))
     for (const p of pieces) {
       if (p.kind !== 'chute') continue
+      p.flume = flumes.get(p.a)
       p.slide = slidePoints(p)
       const key = p.a + '>' + p.b
       if (!slides.has(key)) slides.set(key, [])
       const route = slides.get(key)
       route.push(...(route.length ? p.slide.slice(1) : p.slide))
     }
-    for (const e of geo.edges.filter(e => e.kind === 'chute')) {
+    for (const e of chuteEdges) {
       slides.set(e.b + '>' + e.a, [...slides.get(e.a + '>' + e.b)].reverse())
     }
     planned = { geo, doors, pieces, slides }
@@ -101,31 +104,57 @@
   }
   const along = (a, b, d) => { const len = Math.hypot(b.x - a.x, b.y - a.y) || 1; const t = clamp(d / len, 0, 1); return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t } }
 
-  // Keep the mouths aligned with the doorways. On open ground a flume banks
-  // from side to side, easing back onto the straight run at either platform.
-  function slidePoints({ from, to, inside, lift, lifts }) {
+  // The two Receiving Dock mouths are almost touching. Wind their coils
+  // in opposite directions so both runs can be traced from the overview.
+  const FLUMES = [
+    { bank: 1, colors: [C.amber, C.magenta] },
+    { bank: -1, colors: [C.cyan, C.blue] },
+    { bank: -1, colors: [C.purple, C.magenta] },
+    { bank: 1, colors: [C.blue, C.cyan] },
+    { bank: -1, colors: [C.pass, C.cyan] },
+  ]
+
+  function slidePoints({ flume, from, to, inside, lift, lifts }) {
+    if (inside !== null) return [[from.x, from.y, lift + 0.08], [to.x, to.y, lift + 0.08]]
     const dx = to.x - from.x, dy = to.y - from.y
     const length = Math.hypot(dx, dy)
-    const open = inside === null
-    const turns = Math.max(1, Math.round(length / 15))
-    const steps = open ? turns * 32 : 1
+    const turns = Math.max(1, Math.round(length / 7.5))
+    const radius = Math.min(2.4, length / turns * 0.29)
+    const steps = 48 * turns
     const points = []
     for (let i = 0; i <= steps; i++) {
       const t = i / steps
-      const bend = open ? Math.min(2, length * 0.15) * Math.sin(Math.PI * t) ** 2 * Math.sin(2 * Math.PI * turns * t) : 0
-      const z = open ? lifts[0] + (lifts[1] - lifts[0]) * t : lift
-      points.push([from.x + dx * t - dy / (length || 1) * bend,
-        from.y + dy * t + dx / (length || 1) * bend, z + 0.08])
+      const phase = t * turns * Math.PI * 2
+      const advance = length * t + radius * Math.sin(phase)
+      const bank = flume.bank * radius * (1 - Math.cos(phase))
+      // Rise onto a trestle just outside the door, then spiral down to the bin.
+      const rise = Math.sin(Math.min(1, t / 0.16) * Math.PI / 2) * (1 - t) * 1.8
+      points.push([from.x + (dx * advance - dy * bank) / length,
+        from.y + (dy * advance + dx * bank) / length,
+        lifts[0] + (lifts[1] - lifts[0]) * t + rise + 0.08])
     }
     return points
   }
 
-  function drawSlide(pen, points) {
-    const underside = points.map(([x, y, z]) => [x, y, z - 0.14])
-    pen.line(underside, 11, pen.tone(mix(C.purple, C.steel, 0.62)))
-    pen.line(points, 11, pen.tone(mix(C.purple, C.blue, 0.44)))
-    pen.line(points, 7, pen.tone(mix(C.blue, C.cyan, 0.48)))
-    pen.line(points, 1.5, pen.tone(mix(C.cyan, C.white, 0.48)), [7, 24])
+  function drawSlide(pen, piece) {
+    const points = piece.slide
+    const colors = piece.flume.colors
+    for (let i = 8; i < points.length - 1; i += 16) {
+      const [x, y, z] = points[i]
+      pen.drum(x, y, 0, 0.19, 0.1, STEEL)
+      pen.drum(x, y, 0.1, 0.09, z - 0.1, mix(STEEL, C.white, 0.35))
+    }
+    // Lay short molded sections from outlet to inlet. At a crossover the
+    // higher, upstream section covers the lower one.
+    for (let end = points.length - 1; end > 0; end -= 6) {
+      const start = Math.max(0, end - 6)
+      const section = points.slice(start, end + 1)
+      const color = colors[Math.floor(start / 6) % 2]
+      const underside = section.map(([x, y, z]) => [x, y, z - 0.14])
+      pen.line(underside, 16, pen.tone(mix(color, C.steel, 0.65)))
+      pen.line(section, 15, pen.tone(color))
+      pen.line(section, 5, pen.tone(mix(color, C.white, 0.35)))
+    }
   }
 
   const PATHS = {
@@ -135,7 +164,7 @@
   }
 
   function path(pen, piece, a, b, za, zb) {
-    if (piece.slide) return drawSlide(pen, piece.slide)
+    if (piece.slide) return drawSlide(pen, piece)
     const style = PATHS[piece.kind]
     if (!style) return
     if (style.rails) {
@@ -153,7 +182,7 @@
 
   // The part of a path that crosses open ground, with a slope at each end that has a platform.
   function groundPath(pen, piece) {
-    if (piece.slide) return drawSlide(pen, piece.slide)
+    if (piece.slide) return drawSlide(pen, piece)
     const { from, to, lifts } = piece
     const len = Math.hypot(to.x - from.x, to.y - from.y)
     const [ra, rb] = [lifts[0] ? Math.min(RAMP, len / 2) : 0, lifts[1] ? Math.min(RAMP, len / 2) : 0]
