@@ -53,6 +53,8 @@
         if (at === to) break
         for (const e of edges) {
           if (e.kind === 'rail' || (e.a !== at && e.b !== at)) continue
+          // A chute only runs downhill into the Scrap Heap, and only for a job that is headed there.
+          if (e.kind === 'chute' && (e.a !== at || e.b !== to)) continue
           const other = e.a === at ? e.b : e.a
           const d = dist.get(at) + e.length
           if (!dist.has(other) || d < dist.get(other)) { dist.set(other, d); came.set(other, at); open.add(other) }

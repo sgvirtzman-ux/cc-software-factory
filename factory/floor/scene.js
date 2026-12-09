@@ -76,18 +76,16 @@
     }
     const slides = new Map()
     const chuteEdges = geo.edges.filter(e => e.kind === 'chute')
-    const flumes = new Map(chuteEdges.map((e, i) => [e.a, FLUMES[i % FLUMES.length]]))
+    // One flume per chute edge. Chutes run one way, so there is no slide back up.
+    const flumes = new Map(chuteEdges.map((e, i) => [e.a + '>' + e.b, FLUMES[i % FLUMES.length]]))
     for (const p of pieces) {
       if (p.kind !== 'chute') continue
-      p.flume = flumes.get(p.a)
-      p.slide = slidePoints(p)
       const key = p.a + '>' + p.b
+      p.flume = flumes.get(key)
+      p.slide = slidePoints(p)
       if (!slides.has(key)) slides.set(key, [])
       const route = slides.get(key)
       route.push(...(route.length ? p.slide.slice(1) : p.slide))
-    }
-    for (const e of chuteEdges) {
-      slides.set(e.b + '>' + e.a, [...slides.get(e.a + '>' + e.b)].reverse())
     }
     planned = { geo, doors, pieces, slides }
     return planned
@@ -136,25 +134,52 @@
     return points
   }
 
-  function drawSlide(pen, piece) {
+  // A flume as short molded sections, from outlet to inlet, each with the
+  // trestle legs that stand under it. Drawn in this order, at a crossover the
+  // higher, upstream section covers the lower one.
+  function slideSections(piece) {
     const points = piece.slide
     const colors = piece.flume.colors
-    for (let i = 8; i < points.length - 1; i += 16) {
-      const [x, y, z] = points[i]
+    const sections = []
+    for (let end = points.length - 1; end > 0; end -= 6) {
+      const start = Math.max(0, end - 6)
+      const legs = []
+      for (let i = start; i < end; i++) if (i % 16 === 8 && i < points.length - 1) legs.push(points[i])
+      sections.push({ points: points.slice(start, end + 1), color: colors[Math.floor(start / 6) % 2], legs })
+    }
+    return sections
+  }
+
+  function drawSections(pen, sections) {
+    for (const { legs } of sections) for (const [x, y, z] of legs) {
       pen.drum(x, y, 0, 0.19, 0.1, STEEL)
       pen.drum(x, y, 0.1, 0.09, z - 0.1, mix(STEEL, C.white, 0.35))
     }
-    // Lay short molded sections from outlet to inlet. At a crossover the
-    // higher, upstream section covers the lower one.
-    for (let end = points.length - 1; end > 0; end -= 6) {
-      const start = Math.max(0, end - 6)
-      const section = points.slice(start, end + 1)
-      const color = colors[Math.floor(start / 6) % 2]
-      const underside = section.map(([x, y, z]) => [x, y, z - 0.14])
+    for (const { points, color } of sections) {
+      const underside = points.map(([x, y, z]) => [x, y, z - 0.14])
       pen.line(underside, 16, pen.tone(mix(color, C.steel, 0.65)))
-      pen.line(section, 15, pen.tone(color))
-      pen.line(section, 5, pen.tone(mix(color, C.white, 0.35)))
+      pen.line(points, 15, pen.tone(color))
+      pen.line(points, 5, pen.tone(mix(color, C.white, 0.35)))
     }
+  }
+
+  const drawSlide = (pen, piece) => drawSections(pen, slideSections(piece))
+
+  // Whether a flume section stands in front of a district on screen. The
+  // flumes climb well above the floor, so the order they bake in against the
+  // districts matters: a section is in front where it overlaps the district on
+  // screen and is not behind its back walls.
+  const DISTRICT_TALL = 4 // z: high enough for anything a district puts up
+  function standsInFront(points, r) {
+    const sx = points.map(([x, y]) => (x - y) * A.HALF_W)
+    const sy = points.flatMap(([x, y, z]) => [(x + y) * A.HALF_H, (x + y) * A.HALF_H - z * A.UP])
+    const pad = 0.3 * A.HALF_W
+    const overlaps = Math.max(...sx) + pad > (r.x - r.y - r.h) * A.HALF_W && Math.min(...sx) - pad < (r.x + r.w - r.y) * A.HALF_W
+      && Math.max(...sy) > (r.x + r.y) * A.HALF_H - DISTRICT_TALL * A.UP && Math.min(...sy) < (r.x + r.w + r.y + r.h) * A.HALF_H
+    if (!overlaps) return false
+    const [x, y] = points[Math.floor(points.length / 2)]
+    const behind = (x < r.x || y < r.y) && x < r.x + r.w && y < r.y + r.h
+    return !behind
   }
 
   const PATHS = {
@@ -182,7 +207,6 @@
 
   // The part of a path that crosses open ground, with a slope at each end that has a platform.
   function groundPath(pen, piece) {
-    if (piece.slide) return drawSlide(pen, piece)
     const { from, to, lifts } = piece
     const len = Math.hypot(to.x - from.x, to.y - from.y)
     const [ra, rb] = [lifts[0] ? Math.min(RAMP, len / 2) : 0, lifts[1] ? Math.min(RAMP, len / 2) : 0]
@@ -836,7 +860,6 @@
       pen.drum(spot.x, spot.y, spot.z, 0.14, 0.1, mix(STEEL, C.white, 0.14))
       out.beacons.push({ x: spot.x, y: spot.y, z: spot.z + 0.1, district: d.id })
     }
-    caption(pen, d.name, d.caption.x, d.caption.y, 0, true)
 
     // What this district lights: its box up to the top of its walls, and anything taller in it.
     const hull = (x, y, w, dd, top, m) => [pen.pt(x - m, y + dd + m, -0.1), pen.pt(x + w + m, y + dd + m, -0.1), pen.pt(x + w + m, y - m, -0.1), pen.pt(x + w + m, y - m, top), pen.pt(x - m, y - m, top), pen.pt(x - m, y + dd + m, top)]
@@ -930,8 +953,21 @@
     if (!pen.light) guard('the sky', () => sky(pen, size))
     guard('the island', () => { out.falls = island(pen, size) })
     guard('the outcrops', () => outcrops(pen))
+    const order = [...world.districts].sort((p, q) => (p.rect.x + p.rect.y) - (q.rect.x + q.rect.y))
+    // Each section of a flume over open ground bakes right after the last
+    // district it stands in front of, or with the paths if it is in front of none.
+    const flumes = new Map([[null, []], ...order.map((d) => [d.id, []])])
+    for (const p of pieces) {
+      if (p.inside !== null || !p.slide) continue
+      for (const s of slideSections(p)) {
+        let last = null
+        for (const d of order) if (standsInFront(s.points, d.rect)) last = d.id
+        flumes.get(last).push(s)
+      }
+    }
     guard('the paths', () => {
-      for (const kind of ['chute', 'rescue', 'belt']) for (const p of pieces) if (p.inside === null && p.kind === kind) groundPath(pen, p)
+      for (const kind of ['chute', 'rescue', 'belt']) for (const p of pieces) if (p.inside === null && p.kind === kind && !p.slide) groundPath(pen, p)
+      drawSections(pen, flumes.get(null))
       // Where paths meet off a district: a node dot, as on a map.
       for (const [name, n] of geo.nodes) {
         if (n.station || n.z || name.startsWith('rail')) continue
@@ -940,8 +976,12 @@
       }
     })
     guard('the quay', () => { out.fixtures.quay = quay(pen, world) })
-    const order = [...world.districts].sort((p, q) => (p.rect.x + p.rect.y) - (q.rect.x + q.rect.y))
-    for (const d of order) guard(`district ${d.id}`, () => district(pen, d, world, out))
+    for (const d of order) {
+      guard(`district ${d.id}`, () => district(pen, d, world, out))
+      if (flumes.get(d.id).length) guard(`the flumes after ${d.id}`, () => drawSections(pen, flumes.get(d.id)))
+    }
+    // The names go on after the flumes, so a flume standing in front never hides one.
+    guard('the district names', () => { for (const d of order) caption(pen, d.name, d.caption.x, d.caption.y, 0, true) })
     guard('the rework rail', () => rail(pen))
     guard('the tube', () => tube(pen))
     // The stretches of belt that visibly move: open ground, between the slopes.
