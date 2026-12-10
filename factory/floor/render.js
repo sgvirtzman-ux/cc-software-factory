@@ -604,10 +604,13 @@
       if (quay !== -1) names = names.slice(0, quay + 1)
       // No gathering at the quay (less motion, or a merge seen late): the jingle goes with the move itself.
       else if (item.to === 'merged') sound('jingle')
-      const pts = names.map((n) => {
+      const pts = names.flatMap((n, i) => {
+        const slide = OW.scene.plan().slides.get(names[i - 1] + '>' + n)
         const node = geo.nodes.get(n)
         const rail = n.startsWith('rail') && node.z ? node.z : 0
-        return { x: node.x, y: node.y, e: rail ? rail - HANG : cart ? P.CART_DECK : node.z, rail }
+        // Off the end of a flume it is in the bin, not back up on a cart deck.
+        const stop = { x: node.x, y: node.y, e: rail ? rail - HANG : slide ? 0 : cart ? P.CART_DECK : node.z, rail }
+        return slide ? [...slide.map(([x, y, z]) => ({ x, y, z, e: 0, rail: 0 })), stop] : [stop]
       })
       if (arriving && item.returning && world.people.some((p) => p.who === 'driver')) {
         // A reopened ticket comes off the return truck, not down the tube.
@@ -622,13 +625,14 @@
       const walk = OW.motion.duration(at[at.length - 1], plan.hops) * slow
       // The rescue is part of the alarm: it keeps the alarm's time, whatever the product weighs.
       const ms = item.to === 'needs-human' && incidents.has(s.id) ? clamp(walk, AL.rescueMinMs, AL.rescueMaxMs) : walk
+      // Where a flume starts: the cart tips its load in there and goes no further.
+      const mouth = pts.findIndex((p) => p.z !== undefined)
       s.wait = false
-      s.transit = { pts, at, total: at[at.length - 1], t0: now, ms, scale0: s.scale, snap: plan.snap, after: quay !== -1 ? 'merge' : null, cart, to: item.to, lands: arriving && plan.hops === 1 }
+      s.transit = { pts, at, total: at[at.length - 1], t0: now, ms, scale0: s.scale, snap: plan.snap, after: quay !== -1 ? 'merge' : null, cart, to: item.to, lands: arriving && plan.hops === 1, mouth: mouth === -1 ? null : mouth }
     }
 
     // The rescue cart, left where it set its load down.
-    function cartLeaves(s) {
-      const [x, y] = [s.x, s.y]
+    function cartLeaves({ x, y }) {
       effect({ ms: 700, depth: () => x + y - 0.02, draw: (f) => P.cart(pen, x, y, OW.state.liftAt(x, y), 1 - f, 0.4) })
     }
 
@@ -740,6 +744,7 @@
       if (s.hold && now >= s.hold.until) { const { item } = s.hold; s.hold = null; go(item, now) }
       const tr = s.transit
       s.carried = null
+      let slideHeight
       if (tr) {
         const f = clamp((now - tr.t0) / tr.ms, 0, 1)
         const d = ease(f) * tr.total
@@ -751,11 +756,17 @@
         s.x = a.x + (b.x - a.x) * t
         s.y = a.y + (b.y - a.y) * t
         s.extra = a.e + (b.e - a.e) * t
+        // On a flume, and on the step onto or off one, it follows the flume's own height.
+        if (a.z !== undefined || b.z !== undefined) {
+          const [za, zb] = [a, b].map((p) => p.z ?? OW.state.liftAt(p.x, p.y) + p.e)
+          slideHeight = za + (zb - za) * t
+        }
         // On its way to the quay to merge it stays full size: it shrinks into its case later.
         if (tr.after !== 'merge') s.scale = tr.scale0 + (s.target.scale - tr.scale0) * f
         if (a.rail || b.rail) s.carried = { top: Math.max(a.rail, b.rail), ground: true }
-        // The cart tips a rejected job into the chute and stays behind.
-        else if (tr.cart) s.carried = { cart: tr.to === 'rejected' ? 1 - clamp((f - 0.35) / 0.2, 0, 1) : 1 }
+        // The cart tips a rejected job into the flume at its mouth and stays behind.
+        else if (tr.cart && tr.mouth !== null && d >= tr.at[tr.mouth]) { if (!tr.tipped) { tr.tipped = true; cartLeaves(tr.pts[tr.mouth]) } }
+        else if (tr.cart) s.carried = { cart: tr.to === 'rejected' && tr.mouth === null ? 1 - clamp((f - 0.35) / 0.2, 0, 1) : 1 }
         if (f >= 1) {
           s.transit = null
           queue.finish(s.id)
@@ -797,7 +808,7 @@
       }
       const lift = OW.state.liftAt(s.x, s.y)
       s.lift += (lift - s.lift) * (1 - Math.exp(-dt / 90))
-      s.z = s.lift + s.extra
+      s.z = slideHeight ?? (s.lift + s.extra)
       if (s.leaving) {
         s.alpha = Math.max(0, s.alpha - fade)
         if (s.alpha === 0) remove(s)
@@ -1223,7 +1234,13 @@
       const walk = (from, to, color, dash) => {
         const names = OW.motion.route(from, to)
         if (!names) return
-        const pts = names.filter((n) => !n.startsWith('rail')).map(node).map((n) => [n.x, n.y, n.z + 0.03])
+        const pts = names.flatMap((name, i) => {
+          if (name.startsWith('rail')) return []
+          const slide = OW.scene.plan().slides.get(names[i - 1] + '>' + name)
+          if (slide) return slide
+          const n = node(name)
+          return [[n.x, n.y, n.z + 0.03]]
+        })
         pen.line(pts, 2.4, color, dash)
       }
       for (let i = 1; i < line.length; i++) {
