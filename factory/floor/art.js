@@ -366,7 +366,7 @@
       g.restore()
     }
 
-    return { g, k, light, pt, tone, emit, floor, wallX, wallY, poly, line, block, disc, hoop, drum, glow, pool, at, rx }
+    return { g, cam, k, light, pt, tone, emit, floor, wallX, wallY, poly, line, block, disc, hoop, drum, glow, pool, at, rx }
   }
 
   OW.art = { HALF_W, HALF_H, UP, C, RAMPS, hue, mix, alpha, dim, clamp, ease, easeOut, pop, seeded, hash, rr, icon, pen }
