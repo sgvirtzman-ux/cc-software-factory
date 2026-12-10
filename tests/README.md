@@ -95,6 +95,9 @@ What to look for, whenever the page changes:
   then the siren, then the rescue, in that order and over inside ten seconds;
   one slowly turning cone of light, never a flash; calm again within five
   seconds of the job leaving the Alarm Bay.
+- **The scrap flumes** (the debug panel's "rejected"): all five stay dim
+  while idle, even with jobs on the Scrap Heap; only the flume a reject is
+  sliding down lights, fading up and back down.
 - **Sound** (`&sound=1`): nothing on page load, whatever the URL says; the
   siren after the first click, six seconds, then silence while the job waits.
 - **Less motion** (the Menu's switch, or the system's setting): no shake, no

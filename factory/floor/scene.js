@@ -5,6 +5,12 @@
    all drawn by code with the art kit, once per layout and per variant (lit and
    dim), into offscreen canvases the renderer fades between.
 
+   The scrap flumes are the exception: they bake dim in both variants, so no
+   district's light ever lights one. Each is lit on its own, by use, while a
+   job slides down it: bake() with `flume` draws that flume lit and nothing
+   else, cut away wherever the scenery stands in front of it, for the renderer
+   to fade in over the rest.
+
    bake() also tells the renderer what it needs to draw the moving things in
    the right order: the walls and towers a product can pass behind, the area
    each district lights, and where the belts run.
@@ -140,27 +146,44 @@
   function slideSections(piece) {
     const points = piece.slide
     const colors = piece.flume.colors
+    const key = piece.a + '>' + piece.b
     const sections = []
     for (let end = points.length - 1; end > 0; end -= 6) {
       const start = Math.max(0, end - 6)
       const legs = []
       for (let i = start; i < end; i++) if (i % 16 === 8 && i < points.length - 1) legs.push(points[i])
-      sections.push({ points: points.slice(start, end + 1), color: colors[Math.floor(start / 6) % 2], legs })
+      sections.push({ points: points.slice(start, end + 1), color: colors[Math.floor(start / 6) % 2], legs, key })
     }
     return sections
   }
 
+  // Dim in both variants: a flume is lit by use, not by the district it stands
+  // in. In a flume's own pass (bake's `flume`) that flume draws lit, and any
+  // other cuts away what it covers of it.
   function drawSections(pen, sections) {
-    for (const { legs } of sections) for (const [x, y, z] of legs) {
-      pen.drum(x, y, 0, 0.19, 0.1, STEEL)
-      pen.drum(x, y, 0.1, 0.09, z - 0.1, mix(STEEL, C.white, 0.35))
+    const g = pen.g
+    const dim = A.pen(g, pen.cam, 0)
+    const by = (s) => {
+      if (!pen.flume) return dim
+      g.globalCompositeOperation = s.key === pen.flume ? 'source-over' : 'destination-out'
+      return pen
     }
-    for (const { points, color } of sections) {
+    for (const s of sections) {
+      const p = by(s)
+      for (const [x, y, z] of s.legs) {
+        p.drum(x, y, 0, 0.19, 0.1, STEEL)
+        p.drum(x, y, 0.1, 0.09, z - 0.1, mix(STEEL, C.white, 0.35))
+      }
+    }
+    for (const s of sections) {
+      const p = by(s)
+      const { points, color } = s
       const underside = points.map(([x, y, z]) => [x, y, z - 0.14])
-      pen.line(underside, 16, pen.tone(mix(color, C.steel, 0.65)))
-      pen.line(points, 15, pen.tone(color))
-      pen.line(points, 5, pen.tone(mix(color, C.white, 0.35)))
+      p.line(underside, 16, p.tone(mix(color, C.steel, 0.65)))
+      p.line(points, 15, p.tone(color))
+      p.line(points, 5, p.tone(mix(color, C.white, 0.35)))
     }
+    if (pen.flume) g.globalCompositeOperation = 'destination-out'
   }
 
   const drawSlide = (pen, piece) => drawSections(pen, slideSections(piece))
@@ -947,7 +970,10 @@
   // ---- bake -----------------------------------------------------------------------------
 
   // Draw the whole of the scenery with this pen. -> what the renderer needs to know about it.
-  function bake(pen, world, size, guard) {
+  // `flume` (a chute edge, `a>b`): the pass for that flume's own layer, on a lit pen without
+  // glows. Only that flume is drawn; everything else erases what it covers of it.
+  function bake(pen, world, size, guard, { flume = null } = {}) {
+    if (flume) { pen = { ...pen, flume }; pen.g.globalCompositeOperation = 'destination-out' }
     const { geo, pieces } = plan()
     const out = { occluders: [], hulls: new Map(), fixtures: {}, falls: [], belts: [], beacons: [] }
     if (!pen.light) guard('the sky', () => sky(pen, size))
@@ -991,6 +1017,7 @@
       const [ra, rb] = [p.lifts[0] ? Math.min(RAMP, len / 2) : 0, p.lifts[1] ? Math.min(RAMP, len / 2) : 0]
       if (len - ra - rb > 0.6) out.belts.push({ a: along(p.from, p.to, ra), b: along(p.to, p.from, rb), edge: `${p.a}>${p.b}` })
     }
+    if (flume) pen.g.globalCompositeOperation = 'source-over'
     return out
   }
 

@@ -86,6 +86,16 @@
     return { stages, hops, legs, snap: hops > played }
   }
 
+  // The chutes a walk through these nodes slides down, in order, as `a>b`: the flumes it lights.
+  function chutes(names) {
+    const { edges } = OW.state.geometry()
+    const out = []
+    for (let i = 1; i < names.length; i++) {
+      if (edges.some((e) => e.kind === 'chute' && e.a === names[i - 1] && e.b === names[i])) out.push(names[i - 1] + '>' + names[i])
+    }
+    return out
+  }
+
   // A new job comes down the tube from the tracker to the Receiving Dock.
   const arrival = () => ({ stages: ['intake'], hops: 1, legs: [['tube', 'intake']], snap: false })
 
@@ -150,5 +160,5 @@
     }
   }
 
-  OW.motion = { stagePath, route, plan, arrival, duration, createQueue }
+  OW.motion = { stagePath, route, plan, chutes, arrival, duration, createQueue }
 })(globalThis.OpalWorks = globalThis.OpalWorks || {})
