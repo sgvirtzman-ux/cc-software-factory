@@ -342,8 +342,9 @@ the queue, and not after an update.
   one line that an update is available and why it can't be applied now, and
   go on. Don't offer it.
 - `UPDATE: AVAILABLE <installed> -> <latest> (<url> <branch>)`: tell the user
-  an update is available (the two short SHAs) and ask whether to update the
-  factory before this run.
+  an update is available, with the two short SHAs and the `<url> <branch>` it
+  comes from, so they see where it would be fetched, and ask whether to update
+  the factory before this run.
   - **No**: go on with the current install.
   - **Yes**: read `INSTALL.md` from the reference in `factory/reference.json`
     (on GitHub, `https://raw.githubusercontent.com/<owner>/<repo>/<branch>/INSTALL.md`)
@@ -402,9 +403,9 @@ bare header.
 ## /factory run <n>
 
 Run one issue with the same steps. First check for an update and start the
-dashboard, as in **Before step 0** and step 0 above, then look at the queue. If `factory/bin/job queue` shows a job for
-it, resume that job; otherwise `factory/bin/job create <n>`. Finish with the
-summary line for that job.
+dashboard, as in **Before step 0** and step 0 above, then look at the queue.
+If `factory/bin/job queue` shows a job for it, resume that job; otherwise
+`factory/bin/job create <n>`. Finish with the summary line for that job.
 
 ## /factory <anything>
 

@@ -258,7 +258,9 @@ It must be non-interactive, must not rewrite files (no `--fix`, no
   `{slug}` (the title's first words): for example `dev_{issue}_{slug}` gives
   `dev_PROJ-12_add-dark-mode-toggle`. Include `{id}` or `{issue}` so each job
   gets its own branch.
-- `protected_paths`: keep the two factory entries and don't add the project's
+- `protected_paths`: keep the two factory entries, add
+  `factory/reference.json` (the update check at the start of `/factory run`
+  trusts the URL in it, so no job may change it), and don't add the project's
   tests. Features legitimately change existing tests (a new required field
   changes every fixture), and a protected test blocks the job with no way
   through. The code reviewer catches weakened or special-cased tests instead.
@@ -825,14 +827,16 @@ never ask the user to paste a password into the chat.
 **Record the version.** Rewrite `factory/reference.json` with the URL, branch
 and commit this update came from, in the shape step 1 shows. An install
 without one gets it now, which is how an install from before update checks
-starts getting them.
+starts getting them. In a single repo, add `factory/reference.json` to
+`protected_paths` in `factory/config.json` if it isn't there, as step 2 says.
 
 **4. Verify.** Run all of step 3, including 3.1's `checks.sh` run in a fresh
 worktree.
 
 **5. Hand over.** Show the user the diff in three groups: replaced files,
 merged files (saying what was kept from this project in each), and config
-changes (including `factory/reference.json`). Commit on the current branch with a one-line message, and ask before
-pushing: jobs branch from `origin/<base_branch>`, so the update only takes
-effect there once it's pushed. In a workspace, skip the commit and push; the
+changes (including `factory/reference.json` and its `protected_paths` entry).
+Commit on the current branch with a one-line message, and ask before pushing:
+jobs branch from `origin/<base_branch>`, so the update only takes effect there
+once it's pushed. In a workspace, skip the commit and push; the
 workspace isn't a repo.
