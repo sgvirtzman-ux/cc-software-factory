@@ -5,7 +5,8 @@ what's generic, adapt what's repo-specific, verify it, and report. Work in the
 project's root. Don't clone this repository.
 
 The source is the folder the user pointed you at. On GitHub, read files from
-`https://raw.githubusercontent.com/sgvirtzman-ux/cc-software-factory/main/<path>`.
+`https://raw.githubusercontent.com/sgvirtzman-ux/cc-software-factory/main/<path>`;
+the files step 1 copies come from one resolved commit instead.
 
 First, look at the folder you're in. If the factory is already installed
 there (`.claude/skills/factory/SKILL.md` or `factory/bin/job` exists), this is
@@ -122,6 +123,7 @@ factory/bin/job
 factory/bin/gate
 factory/bin/route
 factory/bin/dashboard
+factory/bin/update-check
 factory/lib/tracker.py
 factory/lib/codehost.py
 factory/lib/workspace.py
@@ -156,13 +158,26 @@ factory/assets/inter-latin-wght-normal.woff2
 factory/assets/inter-LICENSE.txt
 ```
 
+Resolve the reference's commit once, before copying, and fetch every file at
+that commit, so the files match the commit `factory/reference.json` names
+(below). If the user pasted another repository or branch, use theirs in both
+URLs and the ref. If `COMMIT` comes out empty, stop and tell the user.
+
 ```bash
-SRC=https://raw.githubusercontent.com/sgvirtzman-ux/cc-software-factory/main
+COMMIT=$(git ls-remote https://github.com/sgvirtzman-ux/cc-software-factory refs/heads/main | cut -f1)
+SRC=https://raw.githubusercontent.com/sgvirtzman-ux/cc-software-factory/$COMMIT
 for f in <the paths above>; do
   mkdir -p "$(dirname "$f")" && curl -fsSL "$SRC/$f" -o "$f"
 done
-chmod +x factory/checks.sh factory/bin/job factory/bin/gate factory/bin/route factory/bin/dashboard
+chmod +x factory/checks.sh factory/bin/job factory/bin/gate factory/bin/route factory/bin/dashboard factory/bin/update-check
 ```
+
+If the user pointed at a local folder instead, copy from it. When it's a git
+clone whose `origin` is an https URL, the commit is the folder's `HEAD`
+(`git -C <folder> rev-parse HEAD`), the URL is `origin`'s, normalized as
+below, and the branch is its current branch. Otherwise, write no
+`factory/reference.json`, and tell the user that `/factory run` will say it
+can't check for updates.
 
 If the user wants `safe-sqlcmd`, also copy this one to the same path:
 
@@ -175,6 +190,24 @@ connection settings and a password, and live outside every repo (step 2).
 
 Don't copy `README.md`, `DESIGN.md`, `INSTALL.md`, `LICENSE`, `examples/`,
 `tests/` or `docs/`. They describe the reference, not the user's project.
+
+Last, write `factory/reference.json`, the version record `/factory run`
+checks for updates against (`factory/bin/update-check`). It has exactly these
+three keys:
+
+```json
+{
+  "url": "https://github.com/sgvirtzman-ux/cc-software-factory",
+  "branch": "main",
+  "commit": "<the full SHA in $COMMIT>"
+}
+```
+
+Take `url` and `branch` from the URL the user pasted: for
+`https://github.com/<owner>/<repo>/tree/<branch>`, `url` is everything before
+`/tree/` and `branch` is what follows it (`main` when there's no `/tree/`).
+`url` is https, with no `.git` suffix and no credentials. It's committed with
+the rest of `factory/`, not ignored.
 
 ## 2. Adapt
 
@@ -582,6 +615,10 @@ the team. `factory:needs-decision` is only used with `spec_hold` on.
    a password for an open environment, and agrees, run `SELECT 1 AS ok` through
    the exact command form against it and check the output file holds `ok` and
    `1`. Don't run anything against an environment that needs approval.
+7. `factory/bin/update-check` prints `UPDATE: CURRENT <short>` (or
+   `UPDATE: AVAILABLE` or `UPDATE: BLOCKED` if the reference moved during the
+   install), not `UPDATE: UNKNOWN`. Only an install from a local folder with
+   no record says `UNKNOWN`, as step 1 told the user.
 
 ## 4. Hand over
 
@@ -636,7 +673,8 @@ branches or touch uncommitted work in any clone.
 
 **1. Copy.** Copy the same files into the workspace folder, except
 `factory/checks.sh`: make one checks script per repo instead, at
-`factory/checks/<repo>.sh`, starting from `factory/checks.sh`.
+`factory/checks/<repo>.sh`, starting from `factory/checks.sh`. Write
+`factory/reference.json` in the workspace's `factory/` too.
 
 **2. Adapt.**
 
@@ -722,18 +760,25 @@ session is running, or if `factory/bin/job summary` shows a job mid-stage
 update mid-job can change the rules a running job follows. Jobs that wait on a
 person (`needs-info`, `needs-decision`, `needs-human`, `handoff`) are fine. The working tree must
 be clean. Stay on the current branch, and never touch `factory/jobs/` or
-`.worktrees/`.
+`.worktrees/`. The update check at the start of a `/factory run`, before any
+job has started, doesn't count as a running session: when the user says yes
+there, the update can go ahead.
 
 **1. Replace** the files step 1 copies unchanged with the reference's
-current version: `.claude/skills/factory/SKILL.md`, everything in
+current version. Resolve the reference's commit once first, as in step 1
+(from the URL the user pasted, or from `factory/reference.json`'s `url` and
+`branch` when the update started at `/factory run`'s check), and read every
+file at that commit. Replace `.claude/skills/factory/SKILL.md`, everything in
 `factory/bin/` and `factory/lib/`, `factory/dashboard.html`,
 `factory/floor.html`, `factory/floor/` and `factory/assets/`. Add any file in
-step 1's list that's missing here, and delete any file in `factory/bin/`,
+step 1's list that's missing here (such as `factory/bin/update-check` in an
+install from before update checks), and delete any file in `factory/bin/`,
 `factory/lib/`, `factory/floor/` or `factory/assets/` that isn't in the list
 anymore. An install from before the page was renamed still has the old
 `factory/world.html` and `factory/world/`: once `factory/floor.html` and
 `factory/floor/` are copied in, delete both, so the install isn't left with
-the page under two names. Run step 1's `chmod +x` line again.
+the page under two names. Run step 1's `chmod +x` line again. Don't replace
+or delete `factory/reference.json` here: it's rewritten before **4. Verify**.
 
 **2. Merge** the files step 2 tailors. Show the user each merge.
 
@@ -777,12 +822,17 @@ if so, follow its steps in steps 0 to 3. Never copy a tool's config files into
 the project, never read or overwrite ones that already exist outside it, and
 never ask the user to paste a password into the chat.
 
+**Record the version.** Rewrite `factory/reference.json` with the URL, branch
+and commit this update came from, in the shape step 1 shows. An install
+without one gets it now, which is how an install from before update checks
+starts getting them.
+
 **4. Verify.** Run all of step 3, including 3.1's `checks.sh` run in a fresh
 worktree.
 
 **5. Hand over.** Show the user the diff in three groups: replaced files,
 merged files (saying what was kept from this project in each), and config
-changes. Commit on the current branch with a one-line message, and ask before
+changes (including `factory/reference.json`). Commit on the current branch with a one-line message, and ask before
 pushing: jobs branch from `origin/<base_branch>`, so the update only takes
 effect there once it's pushed. In a workspace, skip the commit and push; the
 workspace isn't a repo.

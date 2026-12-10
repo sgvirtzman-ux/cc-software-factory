@@ -11,7 +11,10 @@ You are the factory's only orchestrator. You work through issues labeled
 job. You never write code, specs, reviews or decisions yourself, and you never
 edit `job.json`: the scripts in `factory/bin/` change state and refuse illegal
 moves. When a script refuses, its message says why. Fix the cause or stop and
-tell the user; never work around it.
+tell the user; never work around it. The one exception: when the update check
+at the start of **/factory run** finds an update and the user says yes, you
+apply it yourself with **Updating an install**. That is the only time you
+change the factory's own files.
 
 ```
 /factory              same as /factory run
@@ -75,6 +78,8 @@ through the scripts. `factory/jobs/` is runtime state.
 <root>/factory/bin/gate                        runs checks.sh in a worktree → round-N/checks.md
 <root>/factory/bin/route                       risk + surfaces → the job's agents
 <root>/factory/bin/dashboard                   serves the board on 127.0.0.1 (dashboard_port)
+<root>/factory/bin/update-check                compares the install's version with the reference
+<root>/factory/reference.json                  the reference URL, branch and commit this install was copied from
 <root>/factory/lib/tracker.py                  the issue tracker: GitHub Issues or Jira
 <root>/factory/lib/codehost.py                 the code host: GitHub PRs or plain git
 <root>/factory/lib/workspace.py                one repo, or a workspace of several
@@ -323,6 +328,35 @@ its PR or branch merges.
 
 `/factory` with nothing after it is this command: do exactly what follows.
 
+**Before step 0: check for an update.** Run `factory/bin/update-check` once,
+before anything else. It asks the reference repository named in
+`factory/reference.json` whether the factory has changed since this install,
+and prints one line. Run it once per invocation: not again when step 3 reads
+the queue, and not after an update.
+
+- `UPDATE: CURRENT ...`: say nothing, or one line at most, and go on.
+- `UPDATE: UNKNOWN <reason>`, a non-zero exit, or any other output: tell the
+  user in one line that the factory couldn't check for an update, with the
+  reason when there is one, and go on.
+- `UPDATE: BLOCKED <installed> -> <latest>: <reason>; ...`: tell the user in
+  one line that an update is available and why it can't be applied now, and
+  go on. Don't offer it.
+- `UPDATE: AVAILABLE <installed> -> <latest> (<url> <branch>)`: tell the user
+  an update is available (the two short SHAs) and ask whether to update the
+  factory before this run.
+  - **No**: go on with the current install.
+  - **Yes**: read `INSTALL.md` from the reference in `factory/reference.json`
+    (on GitHub, `https://raw.githubusercontent.com/<owner>/<repo>/<branch>/INSTALL.md`)
+    and follow its **Updating an install** as written, including its
+    precondition checks and every question and confirmation it asks. When it
+    finishes, read `.claude/skills/factory/SKILL.md` again and carry on from
+    step 0 under the updated skill.
+  - **The update stops partway**: if it stopped before changing any file (a
+    precondition failed, say), tell the user why and go on with the current
+    install. If it stopped after changing files (verification failed, say),
+    stop the run and tell the user what state the install is in. Never run
+    jobs on a half-updated install.
+
 0. Start the dashboard: run `factory/bin/dashboard` with the Bash tool's
    `run_in_background`. It serves the board on 127.0.0.1 only and prints its
    URL, or says it's already running; tell the user the URL once. If it says
@@ -367,8 +401,8 @@ bare header.
 
 ## /factory run <n>
 
-Run one issue with the same steps, starting the dashboard first as in step 0
-above. If `factory/bin/job queue` shows a job for
+Run one issue with the same steps. First check for an update and start the
+dashboard, as in **Before step 0** and step 0 above, then look at the queue. If `factory/bin/job queue` shows a job for
 it, resume that job; otherwise `factory/bin/job create <n>`. Finish with the
 summary line for that job.
 
