@@ -53,6 +53,14 @@ keys and labels, and leaves `checks.sh` alone. It asks before changing a
 setting you may have chosen (reviewer routing, concurrency, rounds), or adding
 an optional tool. Run it between jobs, not while `/factory run` is working.
 
+`/factory run` checks the reference for a newer version before it starts the
+dashboard, and asks whether to update first: yes runs the update above, no
+carries on with the install you have. If a job is mid-stage or the working
+tree isn't clean, it only says an update is waiting. If it can't reach the
+reference, it says so and carries on. An install from before this check has no
+version record (`factory/reference.json`), so it says it can't check until you
+update it once by hand as shown above.
+
 ## The loop
 
 ```
@@ -142,6 +150,8 @@ factory/
   bin/gate                    runs checks.sh in a job's worktree → round-N/checks.md
   bin/route                   risk + surfaces → the job's reviewers and models
   bin/dashboard               serves dashboard.html on 127.0.0.1; /factory run starts it
+  bin/update-check            is the reference newer than this install? /factory run asks first
+  reference.json              the reference URL, branch and commit installed (the installer writes it)
   lib/tracker.py              GitHub Issues or Jira Cloud: the queue, comments, labels
   lib/codehost.py             GitHub PRs or plain git: how a job's change reaches main
   lib/workspace.py            one repo, or a workspace of several: where each job builds
