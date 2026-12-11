@@ -26,6 +26,9 @@ factory never merges a job that has them: a person has to run them.
 
 Usage:
   job queue                      what /factory run should do with each labeled issue
+  job queue --startable          the same sweep, printing only a `moved` row for each job it moved,
+                                 then the `new` rows and replied `resume` rows that fit a free slot;
+                                 nothing when there is nothing to do
   job create <issue>             new job for an open `factory` issue; prints the job id. An issue
                                  whose job finished (merged, delivered or rejected) and that was
                                  reopened since gets a new job, linked to the old one. A reopened
@@ -1628,11 +1631,18 @@ def cmd_create(arg):
     print(job_id)
 
 
-def cmd_queue():
-    """Rows in the order to start them. `resume` and `new` rows fit in the
-    concurrency slots; the rest show as `hold` until a running job finishes."""
+def queue_rows():
+    """The sweep `job queue` runs, and its rows: (every row, in the order to start them; the `resume`
+    and `new` rows among them that fit in the concurrency slots, in the same order; a `moved` row for
+    each job the sweep moved, in the order it moved them). Rows that don't fit show as `hold` until a
+    running job finishes."""
     everything = all_jobs()
     jobs = {j["issue"]: j for j in everything}  # the latest job per issue
+    moved = []
+
+    def moved_row(j, old, why):
+        moved.append(("moved", j["issue"], j["id"], j["stage"], f"{why} (was {old})"))
+
     # Finished jobs whose worktree couldn't be removed then: try again, quietly.
     for j in everything:
         if j.get("worktree_left") and j["stage"] in TERMINAL:
@@ -1642,11 +1652,17 @@ def cmd_queue():
     # the base branch in git mode.
     for j in jobs.values():
         if j["stage"] not in TERMINAL and deliverables.has_code(j) and host(j) and host(j).is_merged(j):
+            old = j["stage"]
             save(advance(sync(j), "merged"))
+            moved_row(j, old, f"PR #{j['pr']} merged outside the factory" if j["pr"]
+                      else f"{j['branch']} merged into {base(j)} outside the factory")
     # A PR submitted to GitHub that hasn't merged: still set to merge, or closed, moved or out of the queue.
     for j in jobs.values():
         if submitted(j):
-            settle_submitted(j)
+            stage, _ = settle_submitted(j)
+            if stage != "merging":
+                moved_row(j, "merging", f"PR #{j['pr']} merged from the merge queue" if stage == "merged"
+                          else f"PR #{j['pr']} did not merge; see decision.md")
     # The sub-tasks jobs are tracked on carry the queue label too; they're not new work.
     tracked = {j["ticket"] for j in everything if j.get("ticket") and j["ticket"] != j["issue"]}
     issues = [i for i in tracker().list_queue(LABELS["queue"]) if i["id"] not in tracked]
@@ -1658,6 +1674,7 @@ def cmd_queue():
         if j["stage"] == "handoff" and deliverables.kind(j) == "files" and (n not in open_numbers or j.get("ticket")):
             if not tracker().fetch(track(j))["open"]:
                 save(advance(sync(j), "delivered"))
+                moved_row(j, "handoff", "ticket closed after its files ran")
             elif n in open_numbers:
                 pass  # still waiting; its row comes below
             elif j.get("ticket"):
@@ -1722,14 +1739,21 @@ def cmd_queue():
             other_rows.append(("skip", n, j["id"], j["stage"], f"issue is closed or no longer labeled {LABELS['queue']}"))
     # Jobs already in a running stage hold a slot whether or not an agent is on them.
     slots = CONCURRENCY - len(running(jobs.values()))
-    rows = list(running_rows)
+    rows, admitted = list(running_rows), []
     for row in replied_rows + new_rows:
         if slots > 0:
             rows.append(row)
+            admitted.append(row)
             slots -= 1
         else:
             rows.append(("hold",) + row[1:4] + (f"concurrency {CONCURRENCY} reached",))
-    for row in rows + other_rows:
+    return rows + other_rows, admitted, moved
+
+
+def cmd_queue(startable=False):
+    """Every row; with --startable, only the jobs the sweep moved, then the rows to start now."""
+    rows, admitted, moved = queue_rows()
+    for row in (moved + admitted if startable else rows):
         print("\t".join(str(c) for c in row))
 
 
@@ -2085,8 +2109,8 @@ def main(argv):
         return
     cmd, args = argv[0], argv[1:]
     try:
-        if cmd == "queue" and not args:
-            cmd_queue()
+        if cmd == "queue" and args in ([], ["--startable"]):
+            cmd_queue(startable=bool(args))
         elif cmd == "create" and len(args) == 1:
             cmd_create(args[0])
         elif cmd == "advance" and (len(args) == 2 or len(args) == 3 and args[2] == "--reviewer-failed"):
