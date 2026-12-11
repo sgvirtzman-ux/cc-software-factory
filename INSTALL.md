@@ -197,7 +197,7 @@ three keys:
 
 ```json
 {
-  "url": "https://github.com/sgvirtzman-ux/cc-software-factory",
+  "url": "https://github.com/sgvirtzman-ux/opal",
   "branch": "main",
   "commit": "<the full SHA in $COMMIT>"
 }
