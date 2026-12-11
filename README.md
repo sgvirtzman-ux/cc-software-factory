@@ -20,7 +20,7 @@ Open Claude Code in your project and paste:
 ```text
 Install this software factory in this project from the reference repository:
 
-https://github.com/sgvirtzman-ux/cc-software-factory/tree/main
+https://github.com/sgvirtzman-ux/opal/tree/main
 ```
 
 Your agent reads [`INSTALL.md`](INSTALL.md), asks where your issues and your
@@ -43,7 +43,7 @@ installed it (the project, or the workspace folder) and paste:
 ```text
 Update the software factory in this project from the reference repository:
 
-https://github.com/sgvirtzman-ux/cc-software-factory/tree/main
+https://github.com/sgvirtzman-ux/opal/tree/main
 ```
 
 Your agent follows **Updating an install** in [`INSTALL.md`](INSTALL.md). It

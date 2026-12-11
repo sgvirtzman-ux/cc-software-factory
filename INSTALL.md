@@ -5,7 +5,7 @@ what's generic, adapt what's repo-specific, verify it, and report. Work in the
 project's root. Don't clone this repository.
 
 The source is the folder the user pointed you at. On GitHub, read files from
-`https://raw.githubusercontent.com/sgvirtzman-ux/cc-software-factory/main/<path>`.
+`https://raw.githubusercontent.com/sgvirtzman-ux/opal/main/<path>`.
 
 First, look at the folder you're in. If the factory is already installed
 there (`.claude/skills/factory/SKILL.md` or `factory/bin/job` exists), this is
@@ -157,7 +157,7 @@ factory/assets/inter-LICENSE.txt
 ```
 
 ```bash
-SRC=https://raw.githubusercontent.com/sgvirtzman-ux/cc-software-factory/main
+SRC=https://raw.githubusercontent.com/sgvirtzman-ux/opal/main
 for f in <the paths above>; do
   mkdir -p "$(dirname "$f")" && curl -fsSL "$SRC/$f" -o "$f"
 done
