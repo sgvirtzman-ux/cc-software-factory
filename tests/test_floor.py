@@ -9,8 +9,12 @@ world-state and motion layers also run on their own, with no browser: every job
 lands once, at its stage's district; unknown stages, done aging and repo colors
 behave as on the board; events come from diffing one poll against the last; the
 crew, the lens stations, the people and a product's facets follow from the jobs
-alone; the demo walks each scenario. Without node those checks are skipped, and
-say so.
+alone; a reject slides down its own scrap flume, the one that lights, and no
+other move uses one; the demo walks each scenario. Without node those checks
+are skipped, and say so.
+
+The scrap flumes bake dim and light only while a job slides down one, fading
+like a district's lights and going down with the power.
 
 The alarm (a job that needs a human) is held to its limits here, from the plain
 numbers in tables.js: the accident, the siren and the rescue start in that
@@ -436,6 +440,14 @@ debug_src = sources["floor/debug.js"]
 check("the debug panel plays any event and any sound, pins the quality, and shows the frame rate, the pools and the state",
       all(x in debug_src for x in ("app.play(", "app.audio.play(", "app.audio.siren(", "OW.quality.MODES", "i.fps", "i.frameMs", "i.pools", "floor state", "JSON.stringify")))
 
+# ---- The scrap flumes: lit by use, not by district ---------------------------------------
+sections_src = re.search(r"function drawSections\(pen, sections\) \{.*?\n  \}", stripped["floor/scene.js"], re.S).group(0)
+check("the scrap flumes bake dim in both variants, so no district's light lights one",
+      "const dim = A.pen(g, pen.cam, 0)" in sections_src and "if (!pen.flume) return dim" in sections_src and "pen.tone(" not in sections_src)
+check("each flume fades up and down like a district's lights, and goes down with the power",
+      "flumes.set(key, snapNow ? goal : was + clamp(goal - was, -dt / TM.lightMs, dt / TM.lightMs))" in render_src
+      and "ctx.globalAlpha = level * scrapPower" in render_src and "stepFlumes(0, true)" in render_src)
+
 # ---- The files, and the docs that tell of them ----------------------------------------------
 on_disk = {p.relative_to(FACTORY).as_posix() for p in WORLD.glob("*.js")}
 check("every script in factory/floor/ is loaded by the page", set(scripts) == on_disk, set(scripts) ^ on_disk)
@@ -463,7 +475,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm')
 const dir = process.argv[2]
 const quiet = []
 console.warn = (...a) => quiet.push(a.join(' '))
-for (const f of ['tables', 'data', 'state', 'motion', 'alarm', 'quality', 'prefs', 'news', 'audio', 'demo', 'art', 'goods', 'cast', 'camera']) vm.runInThisContext(fs.readFileSync(path.join(dir, f + '.js'), 'utf8'), { filename: f + '.js' })
+for (const f of ['tables', 'data', 'state', 'motion', 'alarm', 'quality', 'prefs', 'news', 'audio', 'demo', 'art', 'goods', 'cast', 'camera', 'scene']) vm.runInThisContext(fs.readFileSync(path.join(dir, f + '.js'), 'utf8'), { filename: f + '.js' })
 const OW = globalThis.OpalWorks, T = OW.tables
 const check = (name, cond, detail) => console.log((cond ? 'PASS ' : 'FAIL ') + name + (!cond && detail !== undefined ? '  [' + JSON.stringify(detail) + ']' : ''))
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -672,6 +684,14 @@ const put = (io, id, stage, extra) => { io.files['jobs/' + id + '/job.json'] = j
   check('every legal move has a path, start to end', stuck.length === 0, stuck)
   check('a finished job, or an unknown stage, has no path: it is just placed', M.plan('merged', 'build') === null && M.plan('build', 'teleporting') === null && M.plan('teleporting', 'build') === null)
   check('a transit takes 1.5 to 5 seconds; catching up is faster', M.duration(1, 1) === 1500 && M.duration(999, 1) === 5000 && M.duration(999, 3) < 5000)
+  const chuteKeys = T.edges.filter(([, , kind]) => kind === 'chute').map(([a, b]) => a + '>' + b)
+  const slideKeys = [...OW.scene.plan().slides.keys()]
+  check('one flume per chute edge, and every one of them into the Scrap Heap',
+    same([...slideKeys].sort(), [...chuteKeys].sort()) && slideKeys.length === 5 && slideKeys.every((k) => /^[a-z-]+>rejected$/.test(k)), slideKeys)
+  const legsOf = (from, to) => M.plan(from, to).legs.flatMap((leg, i) => (i ? leg.slice(1) : leg))
+  const wrongFlume = T.edges.filter(([a, b, kind]) => kind === 'chute' && b === 'rejected' && !same(M.chutes(legsOf(a, 'rejected')), [a + '>rejected'])).map(([a]) => a)
+  check('a reject slides down its own flume and no other', wrongFlume.length === 0, wrongFlume)
+  check('a move that uses no chute slides down none', same(M.chutes(legsOf('intake', 'spec')), []) && same(M.chutes(legsOf('review', 'build')), []))
 
   const q = M.createQueue()
   for (const id of ['a', 'b', 'c', 'd']) q.push({ job: id, from: 'build', to: 'gate' }, 0)

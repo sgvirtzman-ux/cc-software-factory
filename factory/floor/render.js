@@ -6,7 +6,10 @@
 
    The scenery (scene.js) is drawn once per layout into two offscreen canvases,
    dim and lit; each frame the dim one is laid down and each district's lit
-   area is faded in over it by how much work it has. Over that, in depth order:
+   area is faded in over it by how much work it has. The scrap flumes are
+   baked dim in both, so no district lights them: each is lit on its own, by
+   use, faded in from a layer of its own while a job slides down it, then out
+   again. Over that, in depth order:
    the products, the crew, the people and the set pieces that change with the
    jobs. A product behind a wall is clipped by the wall, so the scenery never
    has to be redrawn. Over each product sits a transparent button, so a job can
@@ -92,6 +95,7 @@
     const actors = new Map() // crew key -> a robot on screen
     const people = new Map() // who -> a person on screen
     const lights = new Map() // district -> how lit it is, 0..1
+    const flumes = new Map([...OW.scene.plan().slides.keys()].map((key) => [key, 0])) // chute edge -> how lit its flume is, 0..1
     const reverse = new Map() // belt -> until when it runs backward
     const incidents = new Map() // job -> a live escalation: when the poll saw it, why, and where on the floor
     const power = new Map() // district -> how much of its light the power gives it, floor..1
@@ -103,6 +107,7 @@
     const particles = []
     const dimScene = document.createElement('canvas')
     const litScene = document.createElement('canvas')
+    const flumeLayers = new Map() // chute edge -> its flume lit, on a canvas of its own: made when it first lights, dropped at each bake
     let baked = null
     let world = null
     let snapshot = null
@@ -343,6 +348,7 @@
         g.clearRect(0, 0, size.w, size.h)
         info = OW.scene.bake(A.pen(g, home, light), world, size, guard)
       }
+      flumeLayers.clear()
       // Where each occluder is on screen, so a product only checks the ones near it.
       for (const o of info.occluders) {
         const pts = o.polys[0]
@@ -370,6 +376,30 @@
       }
       motes.length = 0
       for (let i = 0; i < 46; i++) motes.push({ x: rand(), y: rand(), size: 0.8 + rand() * 1.4, speed: 0.004 + rand() * 0.008, phase: rand() * 6.3 })
+    }
+
+    // A flume, lit, and only what of it can be seen: baked the first time it lights after the
+    // scenery was, on a canvas cut to its box. It lines up pixel for pixel with the baked scenery.
+    function flumeLayer(key) {
+      if (flumeLayers.has(key)) return flumeLayers.get(key)
+      const px = size.dpr * bakeScale
+      const reach = 20 * home.zoom + 2 // the widest stroke and the trestle legs
+      const ends = OW.scene.plan().slides.get(key).flatMap(([x, y, z]) => [homePoint(x, y, z), homePoint(x, y, 0)])
+      const x0 = Math.floor(Math.max(0, Math.min(...ends.map((p) => p.x)) - reach) * px) / px
+      const y0 = Math.floor(Math.max(0, Math.min(...ends.map((p) => p.y)) - reach) * px) / px
+      const x1 = Math.min(size.w, Math.max(...ends.map((p) => p.x)) + reach)
+      const y1 = Math.min(size.h, Math.max(...ends.map((p) => p.y)) + reach)
+      let layer = null
+      if (x1 > x0 && y1 > y0) {
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.ceil((x1 - x0) * px); canvas.height = Math.ceil((y1 - y0) * px)
+        const g = canvas.getContext('2d')
+        g.setTransform(px, 0, 0, px, -x0 * px, -y0 * px)
+        OW.scene.bake(A.pen(g, home, 1, { glows: false }), world, size, guard, { flume: key })
+        layer = { canvas, x: x0, y: y0, w: canvas.width / px, h: canvas.height / px }
+      }
+      flumeLayers.set(key, layer)
+      return layer
     }
 
     function trace(g, poly) {
@@ -628,7 +658,7 @@
       // Where a flume starts: the cart tips its load in there and goes no further.
       const mouth = pts.findIndex((p) => p.z !== undefined)
       s.wait = false
-      s.transit = { pts, at, total: at[at.length - 1], t0: now, ms, scale0: s.scale, snap: plan.snap, after: quay !== -1 ? 'merge' : null, cart, to: item.to, lands: arriving && plan.hops === 1, mouth: mouth === -1 ? null : mouth }
+      s.transit = { pts, at, total: at[at.length - 1], t0: now, ms, scale0: s.scale, snap: plan.snap, after: quay !== -1 ? 'merge' : null, cart, to: item.to, lands: arriving && plan.hops === 1, mouth: mouth === -1 ? null : mouth, chutes: OW.motion.chutes(names) }
     }
 
     // The rescue cart, left where it set its load down.
@@ -1110,6 +1140,16 @@
       for (const id of lights.keys()) if (!here.has(id)) lights.delete(id)
     }
 
+    // A flume is lit while a job slides down it, from the start of its move to the end, and never while idle.
+    function stepFlumes(dt, snapNow) {
+      const used = new Set()
+      for (const s of sprites.values()) if (s.transit) for (const key of s.transit.chutes) used.add(key)
+      for (const [key, was] of flumes) {
+        const goal = used.has(key) ? 1 : 0
+        flumes.set(key, snapNow ? goal : was + clamp(goal - was, -dt / TM.lightMs, dt / TM.lightMs))
+      }
+    }
+
     // ---- What the jobs say about the set pieces -------------------------------------
 
     const at = (station) => (world.slots[station] || []).filter(Boolean)
@@ -1369,6 +1409,16 @@
         if (w > 0 && hh > 0) ctx.drawImage(litScene, x * px, y * px, w * px, hh * px, x, y, w, hh)
         ctx.restore()
       }
+      // Each flume a job is sliding down, lit over whatever district it stands in. Every flume ends
+      // at the Scrap Heap, so it has the Scrap Heap's share of the power.
+      const scrapPower = power.has('scrap') ? power.get('scrap') : 1
+      for (const [key, level] of flumes) {
+        const layer = level < 0.01 ? null : flumeLayer(key)
+        if (!layer) continue
+        ctx.globalAlpha = level * scrapPower
+        ctx.drawImage(layer.canvas, layer.x, layer.y, layer.w, layer.h)
+      }
+      ctx.globalAlpha = 1
       screenSpace()
       guard('the ground', drawGround)
       guard('the trail', trail)
@@ -1463,6 +1513,7 @@
       stepCrew(now, dt)
       stepPeople(dt)
       stepLights(dt, false)
+      stepFlumes(dt, false)
       stepCamera(now, dt)
       effects = effects.filter((e) => now - e.t0 < e.ms)
       if (baked) ambient(dt)
@@ -1513,6 +1564,7 @@
         for (const a of [...actors.values()]) { if (a.state === 'leave' || a.state === 'salute') actors.delete(a.key); else { a.x = a.m.x; a.y = a.m.y; a.alpha = 1; a.state = 'work' } }
         stepPeople(1e6)
         stepLights(0, true)
+        stepFlumes(0, true)
         stepPower(performance.now(), 0, true)
         cues.flagUp = world.products.some((p) => p.station === 'delivered') ? 1 : 0
       }
@@ -1713,6 +1765,7 @@
         crew: [...actors.values()].map((a) => ({ key: a.key, role: a.m.role, state: a.state, x: a.x, y: a.y, alpha: a.alpha, moving: Boolean(a.moving) })),
         people: [...people.keys()],
         lights: Object.fromEntries(lights),
+        flumes: Object.fromEntries(flumes),
         effects: effects.length, particles: particles.length,
         // Everything that could grow, and what stops it.
         pools: { particles: [particles.length, Math.floor(TM.maxParticles * q.particles)], effects: [effects.length, TM.maxEffects], crew: [actors.size, T.crew.max], buttons: layer.childElementCount },
