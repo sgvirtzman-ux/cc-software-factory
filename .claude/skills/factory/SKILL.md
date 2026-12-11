@@ -151,6 +151,24 @@ Start every message to it with `<header>` too.
 Each step below runs when the previous agent or script finishes. Report one
 short line per transition, e.g. `004-dark-mode #12: gate PASS → reviewing (code, ux, ui)`.
 
+After every `factory/bin/job advance` in this section, the `needs-human` moves
+and `--reviewer-failed` included, and after every `factory/bin/job merge`, run
+`factory/bin/job queue --startable`. It runs the same sweep as `job queue` but
+prints only what to act on now, in the same `action  issue  job  stage  note`
+lines, and nothing when there is nothing to do:
+
+- `moved` lines come first: the sweep moved a job (its work merged by hand, a
+  merge-queue PR merged or didn't, a files job's ticket closed). Tell the user
+  each one in one line. When it moved to `merged` or `delivered`, stop any
+  agents still running for that job.
+- `new`: run `factory/bin/job create <n>` and start the job at **intake**.
+- `resume`: a `needs-info` job whose author replied; start it as **Resuming**
+  says, unless you're already running it.
+
+It prints only as many `new` and `resume` lines as there are free slots. Don't
+run it after each reviewer's `job sync`: the move after the last reviewer
+covers them.
+
 **intake.** Spawn `intake` with `<header>`. When it returns, read its
 decision:
 
@@ -259,14 +277,15 @@ CHANGES never send a job back or hold it from approval. Below, `<advisory>` is
   `merged`. When the base branch has a merge queue, GitHub queues the PR
   instead: `merge` prints `merging: PR #<n> is submitted; waiting for GitHub
   to merge it`, the job stays in `merging` with its branch and worktree, holds
-  no slot, and is finished for this run. The next `factory/bin/job queue`
-  finishes it when GitHub has merged the PR, or moves it to `needs-human` when
+  no slot, and is finished for this run. The next queue read
+  (`factory/bin/job queue`, plain or `--startable`) finishes it when GitHub
+  has merged the PR, or moves it to `needs-human` when
   the PR was closed, its head moved, or it left the merge queue. In git mode
   it ends in `handoff` instead: the issue gets a comment
   that the branch is ready for a pull request, and the job waits, without a
   slot, until the team merges it. Tickets the job split off that were
-  waiting for that point join the queue now, so run `factory/bin/job queue`
-  again. If any of that fails it moves the job to `needs-human` and says why. On Jira it
+  waiting for that point join the queue now: the `--startable` read after
+  this transition shows them as `new` lines. If any of that fails it moves the job to `needs-human` and says why. On Jira it
   also comments with the PR and moves the issue to the configured
   `merged_status`; if Jira refuses that move it prints a warning but the job
   is still `merged`. Pass the warning on to the user. A job with deliverable
@@ -314,13 +333,15 @@ PR, which git can't see. Ask the user whether it merged. If it did, run
 `factory/bin/job merged <id>` and the next queue starts the reopen as a new
 job; if not, the reopen is feedback from the ticket.
 
-A person can merge a job's work by hand at any stage. `factory/bin/job queue`
-notices (the PR merged on GitHub; the branch on the base in git mode) and
-moves the job to `merged`; stop any agents still running for it. A squash
+A person can merge a job's work by hand at any stage. The
+`factory/bin/job queue --startable` read after the next transition notices
+(the PR merged on GitHub; the branch on the base in git mode), moves the job
+to `merged` and prints a `moved` line for it; stop any agents still running
+for it. A squash
 merge rewrites the commits so git can't see it: when the user says a handed-off
 job is merged, run `factory/bin/job merged <id>`. A `files` job is done when
-the team has run its files and closed the ticket: `factory/bin/job queue`
-moves it to `delivered`. When the user says its files have run, run
+the team has run its files and closed the ticket: the same read moves it to
+`delivered` and prints a `moved` line for it. When the user says its files have run, run
 `factory/bin/job delivered <id>`. A `both` job finishes like a code job, when
 its PR or branch merges.
 
@@ -331,8 +352,8 @@ its PR or branch merges.
 **Before step 0: check for an update.** Run `factory/bin/update-check` once,
 before anything else. It asks the reference repository named in
 `factory/reference.json` whether the factory has changed since this install,
-and prints one line. Run it once per invocation: not again when step 3 reads
-the queue, and not after an update.
+and prints one line. Run it once per invocation: not again on any later queue
+read, the per-transition `--startable` reads included, and not after an update.
 
 - `UPDATE: CURRENT ...`: say nothing, or one line at most, and go on.
 - `UPDATE: UNKNOWN <reason>`, a non-zero exit, or any other output: tell the
@@ -375,8 +396,9 @@ the queue, and not after an update.
    yourself: every new issue goes to intake, which decides whether it gets
    built. For a new issue, `factory/bin/job create <n>` prints the job id;
    start it at **intake**, and pass on any warning it prints.
-3. Each time a job finishes, run `factory/bin/job queue` again and start its
-   `resume` lines you aren't already running and its `new` lines.
+3. After every transition, run `factory/bin/job queue --startable` as
+   **Advancing a job** says, and start its `resume` lines you aren't already
+   running and its `new` lines.
 4. When nothing is queued or running, print `factory/bin/job summary <ids>`
    for the jobs this run touched, then list what waits on a human: PRs to
    review (merge one to approve it, or give feedback with `/factory`), specs
